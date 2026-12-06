@@ -1,0 +1,97 @@
+# genui
+
+A Rust implementation of [OpenUI Lang 1.0](https://github.com/thesysdev/openui/blob/main/spec/language.md), the compact language a model writes to describe a UI built from your own components. One core, used by a Tauri app (Joan) and a Swift app (TurboSpark).
+
+The model writes a program like this:
+
+```
+root = Card("Flights", [list])
+list = @Each(flights.rows, "f", FlightCard(f.from, f.to, f.price))
+flights = Query("search_flights", {from: $from}, {rows: []})
+```
+
+genui parses it as it streams in, checks it against your component library, evaluates it, and hands the host a JSON tree to draw with native components. The host owns the renderer and every side effect.
+
+## Crates
+
+| Crate | What it is |
+| --- | --- |
+| `genui-lang` | Parser, validator, evaluator, edit-mode merge, and the system prompt generator. Depends on `serde`, `serde_json`, `indexmap`, `regex`. |
+| `genui-ffi` | C ABI over `genui-lang` (`include/genui.h`): opaque handles, JSON in and out. Builds as `staticlib` and `rlib`. |
+
+## Safety model
+
+Model output is untrusted, so the core is built to be boring:
+
+- No I/O, no network, no threads, no `unsafe` outside the C boundary.
+- Actions (`@ToAssistant`, `@OpenUrl`, `@Set`, custom actions) come back as data. genui never runs them. `Query` and `Mutation` never fetch: references read their defaults.
+- Every input is bounded: 512 KiB of source, 4096 statements, nesting depth, 200,000 evaluation steps (copying a reused value costs its size), 10,000 array items, 128 levels of evaluation. Past a limit you get an error entry, never a hang or a crash.
+- The `pattern` validation rule uses `regex` (linear time) after translating ECMAScript syntax. A pattern whose meaning could differ from JavaScript's comes back `Unchecked`, never valid.
+
+## Use from Rust
+
+```rust
+use genui_lang::{Library, NoHost, Stream};
+
+let lib = Library::from_json(&std::fs::read_to_string("library.json")?)?;
+let mut stream = Stream::new();
+for chunk in model_reply_chunks {
+    stream.push(&chunk);
+    let frame = stream.render(&lib, &NoHost); // frame.root is the tree to draw
+}
+let done = stream.finish(&lib, &NoHost);
+```
+
+The system prompt for the same library:
+
+```rust
+let prompt = genui_lang::system_prompt(&library_json, &serde_json::json!({ "bindings": true }))?;
+```
+
+The library file is OpenUI's library spec: `root`, `components` with signatures, `schema.$defs`, and optional `functions` and `actions`. The same file drives validation and the prompt.
+
+## Use from C or Swift
+
+Link `libgenui_ffi.a`, include `crates/genui-ffi/include/genui.h`. The contract (errors, ownership, JSON shapes, threads) is at the top of the header.
+
+```c
+GenuiLibrary *lib;
+genui_library_new(spec_json, &lib);
+GenuiStream *s;
+genui_stream_new(lib, &s);
+genui_stream_push(s, bytes, len);     /* a UTF-8 sequence may span pushes */
+char *frame;
+genui_stream_render(s, &frame);       /* JSON: root, errors, state, ... */
+genui_string_free(frame);
+```
+
+A Rust host with its own C library (TurboSpark) depends on the `rlib` and re-exports the symbols, so the app links one Rust runtime.
+
+## Conformance
+
+`crates/genui-lang/tests/fixtures/1.0` is OpenUI's conformance suite, vendored with its MIT notice.
+
+| Check | Status |
+| --- | --- |
+| Level 1 fixtures (parse, render, errors, state, merge, streaming) | 59 of 59 |
+| Level 2 (`interactions.json`, running actions) | Not run yet |
+| System prompt vs lang-core | Byte-identical on swift-lang's shared fixture; other option paths checked against the source |
+| Every prefix of every fixture, streamed | Renders without panicking |
+| Random inputs (`tests/random.rs`) | 3000 per test run; 500,000 passed in release |
+
+## Develop
+
+```bash
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+GENUI_RANDOM_CASES=500000 cargo test --release --test random
+```
+
+The C test (`genui-ffi/tests/c_smoke.rs`) needs a C compiler (`cc` or `$CC`). MSRV is 1.82 for genui's own code; the current lock resolves `indexmap` 2.14, which needs 1.85.
+
+## Not done
+
+- Level 2 conformance (an action runner).
+- Host callbacks for custom library functions over the C ABI (Rust hosts implement `Host`; C hosts get null with a `runtime-error`).
+- Constrained decoding (`genui-grammar`), planned for TurboSpark.

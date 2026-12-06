@@ -16,6 +16,9 @@
 //! assert!(done.errors.is_empty());
 //! ```
 
+// Model output is untrusted; the C boundary lives in genui-ffi.
+#![forbid(unsafe_code)]
+
 mod analyze;
 mod collate;
 pub mod document;

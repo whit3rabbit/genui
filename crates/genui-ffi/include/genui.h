@@ -1,0 +1,114 @@
+/*
+ * genui.h -- C ABI over genui-lang (OpenUI Lang 1.0), for native hosts such as Swift.
+ *
+ * Hand-written. tests/abi.rs checks that every exported function is declared here and
+ * that GENUI_ABI_VERSION matches the library; tests/c/smoke.c compiles against it.
+ *
+ * THE CONTRACT
+ *
+ * 1. ERRORS. Every fallible call returns GENUI_OK (0) or a non-zero code. After a
+ *    non-zero return, genui_last_error() on the SAME THREAD holds a message. Read it
+ *    before the next call on that thread.
+ *
+ * 2. OWNERSHIP. A `const char *` argument is borrowed for the call and never kept. A
+ *    `char **` result is a new allocation: free it with genui_string_free(). Handles are
+ *    freed with their own free function. Nothing returns a pointer into library state.
+ *
+ * 3. JSON. Library specs, options, values and results are JSON strings, keys camelCase.
+ *    A render result is:
+ *      {"root": <summary tree or null>, "errors": [...], "unresolved": [...],
+ *       "orphans": [...], "incomplete": bool, "state": {"$name": value, ...}}
+ *    Actions inside the tree are data. This library never runs them, never fetches,
+ *    and never calls a tool: the host decides what a click does.
+ *
+ * 4. THREADS. A library handle is immutable and may be shared by any threads. A stream
+ *    is used by one thread at a time. Freeing a library while its streams are open is
+ *    safe. Nothing here starts a thread or does I/O.
+ *
+ * Model output is untrusted. Every input is bounded (source size, statements, nesting,
+ * evaluation steps); a limit gives an error or a runtime-error entry, never a hang.
+ */
+
+#ifndef GENUI_H
+#define GENUI_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Compare with genui_abi_version() once at startup. Bumped when a meaning or a JSON
+ * shape changes; a new function alone does not bump it. */
+#define GENUI_ABI_VERSION 1
+
+#define GENUI_OK 0
+/* A null pointer, text that is not UTF-8, or a value outside its allowed set. */
+#define GENUI_ERR_INVALID_ARGUMENT 1
+/* A JSON argument did not parse. */
+#define GENUI_ERR_JSON 2
+/* The library spec was rejected. */
+#define GENUI_ERR_LIBRARY 3
+/* A stream or input would pass the source size limit (512 KiB); nothing was added. */
+#define GENUI_ERR_LIMIT 4
+/* A panic was caught: a bug in this library. Nothing happened. */
+#define GENUI_ERR_PANIC 5
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct GenuiLibrary GenuiLibrary;
+typedef struct GenuiStream GenuiStream;
+
+uint32_t genui_abi_version(void);
+
+/* Copies this thread's last error into buf (NUL-terminated, cut to cap - 1 bytes) and
+ * returns its full length in bytes. buf may be NULL to ask for the length only. */
+size_t genui_last_error(char *buf, size_t cap);
+
+/* Frees a string this library returned. NULL is ignored. */
+void genui_string_free(char *s);
+
+/* A library from its spec JSON: OpenUI's library format, {root, components (with
+ * signatures), schema: {$defs}, functions?, actions?}. Free with genui_library_free. */
+int genui_library_new(const char *spec_json, GenuiLibrary **out);
+void genui_library_free(GenuiLibrary *lib);
+
+/* The system prompt for the library. options_json may be NULL; keys: tools, toolCalls,
+ * bindings, builtinFunctions, editMode, inlineMode, preamble, examples, toolExamples,
+ * additionalRules. Output matches OpenUI lang-core's generateSystemPrompt. */
+int genui_prompt(const GenuiLibrary *lib, const char *options_json, char **out);
+
+/* Parses and renders a whole reply at once. is_final is false while it is still
+ * streaming (an unfinished last statement is then not an error). */
+int genui_render(const GenuiLibrary *lib, const char *text, bool is_final, char **out);
+
+/* A streamed reply. Push bytes as they arrive (a UTF-8 sequence may be split across
+ * pushes), render whenever the UI wants a frame, finish when the reply ends. Each render
+ * re-parses the whole reply, so the finished result equals a one-shot render. A push
+ * after finish starts a new reply. */
+int genui_stream_new(const GenuiLibrary *lib, GenuiStream **out);
+void genui_stream_free(GenuiStream *stream);
+int genui_stream_push(GenuiStream *stream, const uint8_t *bytes, size_t len);
+int genui_stream_render(GenuiStream *stream, char **out);
+int genui_stream_finish(GenuiStream *stream, char **out);
+
+/* User input: name is a state name with its `$` ("$sel"), value_json any JSON. The next
+ * render uses it, and the program's defaults never overwrite it. */
+int genui_stream_set_state(GenuiStream *stream, const char *name, const char *value_json);
+
+/* Edit mode: applies a patch program to the current one and returns the merged text
+ * (same name replaces, new name appends, `name = null` deletes, unreachable statements
+ * are dropped). */
+int genui_merge(const char *current, const char *patch, char **out);
+
+/* Checks a field value against validation rules ({"required": true, "pattern": "..."}).
+ * Returns {"result":"valid"}, {"result":"invalid","rule":"..."}, or
+ * {"result":"unchecked","rule":"pattern"} for a pattern whose meaning could differ from
+ * JavaScript's. Never treat "unchecked" as valid. */
+int genui_validate(const char *value_json, const char *rules_json, char **out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* GENUI_H */

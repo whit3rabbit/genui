@@ -1,0 +1,18 @@
+[package]
+name = "genui-ffi"
+description = "C ABI over genui-lang for native hosts (Swift). JSON in and out, opaque handles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "genui_ffi"
+# `staticlib` is what a Swift package links. `rlib` lets another Rust crate (TurboSpark's FFI)
+# re-export these symbols in its own static library, so an app links one Rust runtime, and
+# lets this crate's tests call the same function bodies the header declares.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+genui-lang = { path = "../genui-lang" }
+serde_json.workspace = true
