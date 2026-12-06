@@ -60,7 +60,7 @@ A call maps arguments to props by position, in the key order of the component's 
 For each param (`Evaluator::component` and `bind_params` in `eval.rs`):
 
 1. A `$variable` argument to a bindable prop becomes a binding (`{"$binding": "$name"}`). To any other prop it reads the state value.
-2. Otherwise the argument is evaluated. Null, absent, or a value that does not fit the slot all count as missing.
+2. Otherwise the argument is evaluated. Null, absent, or a value that does not fit the slot all count as missing. A computed value that does not fit also adds a runtime `type-mismatch` on a final render.
 3. A missing param takes its schema's `default`. Still missing and in `required`: a component is dropped (left out of arrays; the parent drops too if that slot was required), a function call reads null, a custom action does nothing.
 
 What a slot accepts (`Library::slot`, `Evaluator::check`):
@@ -70,7 +70,8 @@ What a slot accepts (`Library::slot`, `Evaluator::check`):
 | `{"$ref": "#/$defs/<Component>"}`, or `anyOf`/`oneOf` of component refs only | Any component |
 | `{"$ref": "#/$defs/ActionExpression"}`, a ref to a library or built-in action, or `anyOf` holding one | Anything |
 | `{}` or not an object | Anything |
-| `type`: `string` | Strings and bindings |
+| A `$binding` (a `$name` in a bindable prop) | Any slot: the schema describes the bound value, which the host checks |
+| `type`: `string` | Strings |
 | `type`: `number` or `integer` | Any number (`integer` does not reject 1.5) |
 | `type`: `boolean`, `object`, `null` | That type |
 | `type`: `array` | Arrays; each non-null item is checked against `items` and dropped if it does not fit |
@@ -180,7 +181,7 @@ Every code the source emits (grep for `OpenUIError::parser` and `OpenUIError::ru
 | `excess-args` | parser | More arguments than params. For functions and actions only on a final render |
 | `missing-required` | parser | A required param with no `default` has no argument |
 | `null-required` | parser | A required param with no `default` gets a literal `null` |
-| `type-mismatch` | parser | A literal argument (or array item, with its own `path`) does not fit the slot. Enums and function arguments only on a final render |
+| `type-mismatch` | parser, runtime | `parser`: a literal argument (or array item, with its own `path`) does not fit the slot. Enums and function arguments only on a final render. `runtime`, final render only: a computed component argument (a reference, an expression, a `$state` read) does not fit its prop, so the prop fell back to its default or the component was dropped |
 | `runtime-error` | runtime | The 200,000-step budget or the 128-level evaluation depth was passed (reported once, final or not, and evaluation stops); the `$state` defaults together passed the budget (`statementId` is the default where they stopped; later defaults are null), or one default was cut by the depth, array or string limit (`statementId` names it); an array passed 10,000 items or a string passed 1 MiB (reported once per kind, and evaluation goes on); on a final render also: a custom function failed or has no host, returned a value that does not fit `returns`, or got a non-literal argument of the wrong type |
 
 While streaming (`is_final` false) the last statement is still being written: its parser errors are left out until it completes, and `parse-failed`, `no-root` and most `runtime-error`s wait for the final render.
@@ -226,6 +227,7 @@ Result (`schema/validation-result.schema.json`):
 | `toolCalls` | boolean | `tools` is non-empty | Query, Mutation, `@Run`, the tool workflow |
 | `bindings` | boolean | `toolCalls` | `$variables`, `@Set`, `@Reset`, filters and forms (the filters section needs `toolCalls` too) |
 | `builtinFunctions` | boolean | `toolCalls \|\| bindings` | Lists the built-in functions. Off with custom functions: they are listed alone |
+| `builtinActions` | string[] | every step | The built-in action steps to document, a subset of `Run`, `ToAssistant`, `OpenUrl`, `Set`, `Reset` (`toolCalls` and `bindings` still apply). Without `ToAssistant` the implicit label send is not mentioned. Prompt only: rendering still returns every step. An unknown name fails the call |
 | `editMode` | boolean | false | The edit-mode section (patches by statement name, see `genui_merge`) |
 | `inlineMode` | boolean | false | The inline-mode section |
 | `preamble` | string | OpenUI's preamble | Replaces the first paragraph |

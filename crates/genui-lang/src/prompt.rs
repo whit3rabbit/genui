@@ -75,6 +75,12 @@ pub struct PromptSpec {
     /// List the built-in functions. Default: on with `tool_calls` or `bindings`.
     #[serde(default)]
     pub builtin_functions: Option<bool>,
+    /// The built-in action steps to document, by name (`Run`, `ToAssistant`, `OpenUrl`,
+    /// `Set`, `Reset`). Default: all that `tool_calls` and `bindings` allow. This only
+    /// shapes the prompt: `render` still returns every step, and the host decides which
+    /// it runs.
+    #[serde(default)]
+    pub builtin_actions: Option<Vec<String>>,
     #[serde(default)]
     pub preamble: Option<String>,
     #[serde(default)]
@@ -99,8 +105,22 @@ impl PromptSpec {
         }
         // Absent and null keys both mean "use the default", as `??` does.
         merged.retain(|_, v| !v.is_null());
-        serde_json::from_value(Json::Object(merged))
-            .map_err(|e| LibraryError(format!("library spec: {e}")))
+        let spec: Self = serde_json::from_value(Json::Object(merged))
+            .map_err(|e| LibraryError(format!("library spec: {e}")))?;
+        // A misspelled name would quietly drop a step from the prompt.
+        if let Some(bad) = spec
+            .builtin_actions
+            .iter()
+            .flatten()
+            .find(|n| !BUILTIN_STEPS.iter().any(|(s, _)| s == n))
+        {
+            let names: Vec<&str> = BUILTIN_STEPS.iter().map(|(s, _)| *s).collect();
+            return Err(LibraryError(format!(
+                "builtinActions: unknown step {bad:?} (known: {})",
+                names.join(", ")
+            )));
+        }
+        Ok(spec)
     }
 }
 
@@ -298,14 +318,29 @@ struct Flags {
     bindings: bool,
     expressions: bool,
     action_expression: bool,
+    /// One bit per `BUILTIN_STEPS` entry the host lets the prompt document.
+    allowed_steps: u8,
+}
+
+impl Flags {
+    fn allows(self, step: &str) -> bool {
+        step_names(self).any(|(n, _)| *n == step)
+    }
 }
 
 fn step_names(f: Flags) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
-    BUILTIN_STEPS.iter().filter(move |(name, _)| match *name {
-        "Run" => f.tool_calls,
-        "Set" | "Reset" => f.bindings,
-        _ => true,
-    })
+    BUILTIN_STEPS
+        .iter()
+        .enumerate()
+        .filter(move |(i, (name, _))| {
+            f.allowed_steps & (1 << i) != 0
+                && match *name {
+                    "Run" => f.tool_calls,
+                    "Set" | "Reset" => f.bindings,
+                    _ => true,
+                }
+        })
+        .map(|(_, step)| step)
 }
 
 fn function_line(f: &SignatureSpec) -> String {
@@ -410,12 +445,14 @@ onSubmit = Action([@Run(result), @Run(data), @Reset($binding)])
 ```"#,
         );
     }
-    examples.push(
-        r#"Example — simple nav:
+    if f.allows("OpenUrl") {
+        examples.push(
+            r#"Example — simple nav:
 ```
 viewBtn = Button("View", @OpenUrl("https://example.com"))
 ```"#,
-    );
+        );
+    }
     let mut rules = vec![
         r#"- An action can be assigned to a variable or inlined: Button("Go", onSubmit) and Button("Go", Action([...])) both work"#,
     ];
@@ -425,22 +462,26 @@ viewBtn = Button("View", @OpenUrl("https://example.com"))
         );
         rules.push("- @Run(queryRef) re-fetches the query (fire-and-forget, cannot fail)");
     }
-    format!(
-        r#"{ACTION_HEADER}
-
-An action wires a button click to operations. Pass one @-prefixed step bare, e.g. Button("Ask", @ToAssistant("Tell me more")). Put several steps in Action([...]), e.g. Button("Read", Action([@OpenUrl("https://example.com"), @ToAssistant("Summarize this page")])). Steps execute in order.
-Buttons without an action automatically send their label to the assistant (equivalent to @ToAssistant(label)).
-
-Available steps:
-{}
-
-{}
-
-{}"#,
-        steps.join("\n"),
-        examples.join("\n\n"),
-        rules.join("\n")
-    )
+    // lang-core's wording names @OpenUrl and @ToAssistant; a host that leaves either out
+    // gets the same sentence without examples it would have to contradict.
+    let intro = match (f.allows("ToAssistant"), f.allows("OpenUrl")) {
+        (true, true) => r#"An action wires a button click to operations. Pass one @-prefixed step bare, e.g. Button("Ask", @ToAssistant("Tell me more")). Put several steps in Action([...]), e.g. Button("Read", Action([@OpenUrl("https://example.com"), @ToAssistant("Summarize this page")])). Steps execute in order.
+Buttons without an action automatically send their label to the assistant (equivalent to @ToAssistant(label))."#,
+        (true, false) => r#"An action wires a button click to operations. Pass one @-prefixed step bare, e.g. Button("Ask", @ToAssistant("Tell me more")). Put several steps in Action([...]). Steps execute in order.
+Buttons without an action automatically send their label to the assistant (equivalent to @ToAssistant(label))."#,
+        (false, _) => "An action wires a button click to operations. Pass one @-prefixed step bare, or put several steps in Action([...]). Steps execute in order.",
+    };
+    let mut out = format!(
+        "{ACTION_HEADER}\n\n{intro}\n\nAvailable steps:\n{}",
+        steps.join("\n")
+    );
+    if !examples.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(&examples.join("\n\n"));
+    }
+    out.push_str("\n\n");
+    out.push_str(&rules.join("\n"));
+    out
 }
 
 fn streaming_rules(root: &str, f: Flags) -> String {
@@ -745,11 +786,20 @@ pub fn generate(spec: &PromptSpec) -> String {
         .components
         .values()
         .any(|c| c.signature.contains("ActionExpression") || restricted_slot(&c.signature));
+    let allowed_steps = match &spec.builtin_actions {
+        None => u8::MAX,
+        Some(names) => BUILTIN_STEPS
+            .iter()
+            .enumerate()
+            .filter(|(_, (n, _))| names.iter().any(|a| a == n))
+            .fold(0, |m, (i, _)| m | (1 << i)),
+    };
     let f = Flags {
         tool_calls,
         bindings,
         expressions,
         action_expression,
+        allowed_steps,
     };
 
     let mut parts: Vec<String> = Vec::new();

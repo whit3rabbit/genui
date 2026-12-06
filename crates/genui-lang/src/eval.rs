@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use indexmap::IndexMap;
 use serde_json::{json, Value as Json};
 
+use crate::analyze::is_literal;
 use crate::document::{Document, Kind};
 use crate::error::OpenUIError;
 use crate::library::{Library, Param, Slot};
@@ -427,7 +428,13 @@ impl<'a> Evaluator<'a> {
                     v => Some(v),
                 },
             };
+            let had_value = v.is_some();
             let checked = v.and_then(|v| self.check(v, &p.schema));
+            // A literal of the wrong type was reported by the analyzer; anything computed
+            // is reported here, so a dropped prop or component always leaves an error.
+            if had_value && checked.is_none() && args.get(i).is_some_and(|e| !is_literal(lib, e)) {
+                self.type_mismatch(name, &p.name);
+            }
             match checked.or_else(|| p.default.as_ref().map(Value::from_json)) {
                 Some(v) => {
                     props.insert(p.name.clone(), v);
@@ -452,6 +459,12 @@ impl<'a> Evaluator<'a> {
     }
 
     fn check_typed(&self, v: Value, s: &Json) -> Option<Value> {
+        // A binding exists only for a prop the library declared bindable, and the schema
+        // describes the bound value, which the host reads from the state store (and must
+        // check itself: `set_state` does not). So the binding fits whatever the type.
+        if matches!(v, Value::Binding(_)) {
+            return Some(v);
+        }
         if let Some(opts) = s
             .get("anyOf")
             .or_else(|| s.get("oneOf"))
@@ -469,7 +482,7 @@ impl<'a> Evaluator<'a> {
             }
         }
         match s.get("type").and_then(Json::as_str) {
-            Some("string") => matches!(v, Value::Str(_) | Value::Binding(_)).then_some(v),
+            Some("string") => matches!(v, Value::Str(_)).then_some(v),
             Some("number") | Some("integer") => matches!(v, Value::Num(_)).then_some(v),
             Some("boolean") => matches!(v, Value::Bool(_)).then_some(v),
             Some("object") => matches!(v, Value::Object(_)).then_some(v),
@@ -587,6 +600,24 @@ impl<'a> Evaluator<'a> {
                 v.is_nullish() || self.check(v, &p.schema).is_some()
             }
         })
+    }
+
+    /// A computed value that does not fit its prop: the prop falls back to its default or,
+    /// when required, the component is dropped. Final renders only, once per prop.
+    fn type_mismatch(&mut self, component: &str, prop: &str) {
+        if self.doc.final_ {
+            let path = format!("/{prop}");
+            let err = OpenUIError::runtime(
+                "type-mismatch",
+                self.current.clone(),
+                format!("\"{path}\" has the wrong type"),
+            )
+            .with_component(component)
+            .with_path(path);
+            if !self.errors.iter().any(|e| e.same(&err)) {
+                self.errors.push(err);
+            }
+        }
     }
 
     fn runtime_error(&mut self, message: String) {
@@ -988,5 +1019,101 @@ fn numeric_key(v: &Value) -> Option<f64> {
             (!n.is_nan()).then_some(n)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Document, Library, NoHost, Rendered};
+
+    /// `value` is bindable and typed `number`; `mode` is bindable and an enum.
+    const LIB: &str = r#"{"root":"Card","components":{
+        "Card":{"signature":"Card(title: string, children: any[])"},
+        "Slider":{"signature":"Slider(label: string, value: $binding<number>, hint?: string)"},
+        "Mode":{"signature":"Mode(value: $binding<\"a\" | \"b\">)"},
+        "Text":{"signature":"Text(text: string)"}},
+      "schema":{"$defs":{
+        "Card":{"type":"object","properties":{"title":{"type":"string"},"children":{"type":"array"}},"required":["title","children"]},
+        "Slider":{"type":"object","properties":{"label":{"type":"string"},"value":{"type":"number"},"hint":{"type":"string","default":"none"}},"required":["label","value"]},
+        "Mode":{"type":"object","properties":{"value":{"type":"string","enum":["a","b"]}},"required":["value"]},
+        "Text":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}}}"#;
+
+    fn render(src: &str, final_: bool) -> Rendered {
+        let lib = Library::from_json(LIB).unwrap();
+        let doc = Document::parse(src, &lib, final_);
+        let (state, _) = doc.initial_state_report(&lib, &NoHost);
+        doc.render(&lib, &state, &NoHost)
+    }
+
+    fn json(r: &Rendered) -> serde_json::Value {
+        serde_json::to_value(r).unwrap()
+    }
+
+    #[test]
+    fn a_binding_fits_a_typed_slot() {
+        let r = render(
+            "root = Card(\"T\", [s, m])\n$v = 3\n$m = \"a\"\ns = Slider(\"V\", $v)\nm = Mode($m)",
+            true,
+        );
+        let j = json(&r);
+        assert_eq!(j["errors"], serde_json::json!([]), "{j}");
+        let kids = &j["root"]["props"]["children"];
+        assert_eq!(
+            kids[0]["props"]["value"],
+            serde_json::json!({"$binding": "$v"})
+        );
+        assert_eq!(
+            kids[1]["props"]["value"],
+            serde_json::json!({"$binding": "$m"})
+        );
+    }
+
+    #[test]
+    fn a_computed_value_of_the_wrong_type_is_reported_not_silently_dropped() {
+        let r = render(
+            "root = Card(\"T\", [s, t])\n$n = \"x\"\ns = Slider(\"V\", \"a\" + $n)\nt = Text(\"kept\")",
+            true,
+        );
+        let j = json(&r);
+        assert_eq!(j["root"]["props"]["children"].as_array().unwrap().len(), 1);
+        let e = &j["errors"][0];
+        assert_eq!(
+            (e["source"].as_str(), e["code"].as_str()),
+            (Some("runtime"), Some("type-mismatch")),
+            "{j}"
+        );
+        assert_eq!(
+            (e["component"].as_str(), e["path"].as_str()),
+            (Some("Slider"), Some("/value"))
+        );
+        assert_eq!(e["statementId"].as_str(), Some("s"));
+    }
+
+    #[test]
+    fn an_optional_prop_that_falls_back_is_reported_too() {
+        let r = render(
+            "root = Card(\"T\", [s])\n$v = 2\ns = Slider(\"V\", $v, $v + 1)",
+            true,
+        );
+        let j = json(&r);
+        assert_eq!(j["root"]["props"]["children"][0]["props"]["hint"], "none");
+        assert_eq!(j["errors"][0]["path"].as_str(), Some("/hint"), "{j}");
+    }
+
+    #[test]
+    fn a_literal_of_the_wrong_type_is_reported_once_by_the_analyzer() {
+        let j = json(&render(
+            "root = Card(\"T\", [Slider(\"V\", \"three\"), Text(\"k\")])",
+            true,
+        ));
+        let errors = j["errors"].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{j}");
+        assert_eq!(errors[0]["source"].as_str(), Some("parser"));
+    }
+
+    #[test]
+    fn a_stream_in_progress_reports_no_runtime_mismatch() {
+        let src = "root = Card(\"T\", [s, t])\n$n = \"x\"\ns = Slider(\"V\", \"a\" + $n)\nt = Text(\"kept\")";
+        assert_eq!(json(&render(src, false))["errors"], serde_json::json!([]));
     }
 }

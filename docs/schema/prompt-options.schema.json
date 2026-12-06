@@ -22,6 +22,11 @@
       "description": "List the built-in functions (@Count, @Each, ...). Default: toolCalls || bindings.",
       "type": ["boolean", "null"]
     },
+    "builtinActions": {
+      "description": "The built-in action steps to document. Default: every step toolCalls and bindings allow. Prompt only. An unknown name fails the call.",
+      "type": ["array", "null"],
+      "items": { "enum": ["Run", "ToAssistant", "OpenUrl", "Set", "Reset"] }
+    },
     "editMode": {
       "description": "Add the edit-mode section (patches by statement name). Default: false.",
       "type": ["boolean", "null"]

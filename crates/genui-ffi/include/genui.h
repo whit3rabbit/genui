@@ -76,8 +76,8 @@ int genui_library_new(const char *spec_json, GenuiLibrary **out);
 void genui_library_free(GenuiLibrary *lib);
 
 /* The system prompt for the library. options_json may be NULL; keys: tools, toolCalls,
- * bindings, builtinFunctions, editMode, inlineMode, preamble, examples, toolExamples,
- * additionalRules. Output matches OpenUI lang-core's generateSystemPrompt. */
+ * bindings, builtinFunctions, builtinActions, editMode, inlineMode, preamble, examples,
+ * toolExamples, additionalRules. Output matches OpenUI lang-core's generateSystemPrompt. */
 int genui_prompt(const GenuiLibrary *lib, const char *options_json, char **out);
 
 /* Parses and renders a whole reply at once. is_final is false while it is still

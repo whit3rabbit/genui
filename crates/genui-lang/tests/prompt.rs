@@ -129,3 +129,65 @@ fn conformance_library_prompt() {
     let p = system_prompt(&lib, &Json::Null).unwrap();
     assert!(p.contains("Stack(children: any[], direction?: \"row\" | \"column\")"));
 }
+
+fn button_card() -> Json {
+    json!({
+        "root": "Card",
+        "components": {
+            "Card": { "signature": "Card(children: Component[])" },
+            "Button": { "signature": "Button(label: string, action?: ActionExpression)" }
+        }
+    })
+}
+
+/// A host that runs only some steps can say so, and the prompt then names no other.
+#[test]
+fn builtin_actions_limits_the_documented_steps() {
+    let opts = json!({ "bindings": true, "builtinActions": ["ToAssistant", "Set", "Reset"] });
+    let p = system_prompt(&button_card(), &opts).unwrap();
+    assert!(!p.contains("OpenUrl"), "{p}");
+    assert!(!p.contains("@Run"), "{p}");
+    for step in ["@ToAssistant(message", "@Set(variable", "@Reset(variable"] {
+        assert!(p.contains(step), "missing {step}");
+    }
+    assert!(
+        p.contains("available steps (@ToAssistant, @Set, @Reset)"),
+        "{p}"
+    );
+    assert!(p.contains("automatically send their label"));
+
+    // Without @ToAssistant the intro names no step, and the implicit label send goes too.
+    let p = system_prompt(
+        &button_card(),
+        &json!({ "bindings": true, "builtinActions": ["Set"] }),
+    )
+    .unwrap();
+    assert!(!p.contains("ToAssistant") && !p.contains("OpenUrl"), "{p}");
+    assert!(p.contains("Pass one @-prefixed step bare, or put several steps in Action([...])."));
+
+    // The flags still apply: listing @Run does not document it without tool calls.
+    let p = system_prompt(
+        &button_card(),
+        &json!({ "builtinActions": ["Run", "ToAssistant"] }),
+    )
+    .unwrap();
+    assert!(!p.contains("@Run"));
+}
+
+#[test]
+fn builtin_actions_default_and_unknown_names() {
+    let all = system_prompt(&button_card(), &json!({ "bindings": true })).unwrap();
+    let listed = system_prompt(
+        &button_card(),
+        &json!({ "bindings": true, "builtinActions": ["Run", "ToAssistant", "OpenUrl", "Set", "Reset"] }),
+    )
+    .unwrap();
+    assert_eq!(all, listed, "listing every step is the default");
+    assert!(all.contains("simple nav"));
+
+    let err = system_prompt(&button_card(), &json!({ "builtinActions": ["OpenURL"] })).unwrap_err();
+    assert!(
+        err.to_string().contains("unknown step \"OpenURL\""),
+        "{err}"
+    );
+}

@@ -98,6 +98,8 @@ export interface PromptOptions {
   toolCalls?: boolean;
   bindings?: boolean;
   builtinFunctions?: boolean;
+  /** Built-in steps to document; prompt only. Default: all. */
+  builtinActions?: Array<"Run" | "ToAssistant" | "OpenUrl" | "Set" | "Reset">;
   editMode?: boolean;
   inlineMode?: boolean;
   preamble?: string;
