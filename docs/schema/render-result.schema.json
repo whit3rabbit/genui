@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/whit3rabbit/genui/docs/schema/render-result.schema.json",
+  "title": "genui render result (ABI version 1)",
+  "description": "What genui_render, genui_stream_render and genui_stream_finish return: genui-lang's Rendered plus `state`. See docs/API.md. Summary nodes carry no type tag, so a plain data object shaped like a component, an action value or a binding also matches those definitions.",
+  "type": "object",
+  "required": ["root", "errors", "unresolved", "orphans", "incomplete", "state"],
+  "additionalProperties": false,
+  "properties": {
+    "root": {
+      "description": "The entry's summary tree, or null when nothing renders (no entry yet, the entry is not a component, or a fatal error).",
+      "anyOf": [{ "$ref": "#/$defs/component" }, { "type": "null" }]
+    },
+    "errors": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/langError" }
+    },
+    "unresolved": {
+      "description": "Names referenced but never defined, plus statements that close a reference cycle. Sorted, no duplicates.",
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "orphans": {
+      "description": "Value statements the entry, queries, mutations and state declarations never reach. Empty when there is no entry. Program order.",
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "incomplete": {
+      "description": "The text ended inside an unclosed string or bracket. Can be true on a final render too.",
+      "type": "boolean"
+    },
+    "state": {
+      "description": "The state store after this render. Added by genui-ffi (render_json); genui-lang's Rendered has no such field. Every declared or referenced `$name` is present.",
+      "type": "object",
+      "propertyNames": { "pattern": "^\\$" },
+      "additionalProperties": { "$ref": "#/$defs/plainJson" }
+    }
+  },
+  "$defs": {
+    "plainJson": {
+      "description": "Plain JSON data. In `state`, a component or action reads as null and a binding as its `$name` string. Integral numbers below 2^53 are written as integers; NaN and infinities as null.",
+      "type": ["null", "boolean", "number", "string", "array", "object"],
+      "items": { "$ref": "#/$defs/plainJson" },
+      "additionalProperties": { "$ref": "#/$defs/plainJson" }
+    },
+    "summaryValue": {
+      "description": "Any value inside the summary tree (Appendix B).",
+      "anyOf": [
+        { "type": ["null", "boolean", "number", "string"] },
+        { "$ref": "#/$defs/component" },
+        { "$ref": "#/$defs/actionValue" },
+        { "$ref": "#/$defs/binding" },
+        {
+          "description": "An array. Items are kept as they are, nulls included.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/summaryValue" }
+        },
+        {
+          "description": "A plain object. Keys keep program order; null values are kept.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/summaryValue" }
+        }
+      ]
+    },
+    "component": {
+      "description": "A component: its library name and the props that are present, in the order of the component's schema `properties`. Null or absent props are left out.",
+      "type": "object",
+      "required": ["type", "props"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string" },
+        "props": {
+          "type": "object",
+          "additionalProperties": {
+            "allOf": [{ "$ref": "#/$defs/summaryValue" }, { "not": { "type": "null" } }]
+          }
+        }
+      }
+    },
+    "actionValue": {
+      "description": "An Action: the steps in order. Never run by genui. A custom action called with an invalid argument is an empty list.",
+      "type": "object",
+      "required": ["actions"],
+      "additionalProperties": false,
+      "properties": {
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/actionStep" } }
+      }
+    },
+    "actionStep": {
+      "description": "One step. Built-in names: ToAssistant [message, context?], OpenUrl [url], Set [\"$target\", value], Reset [\"$a\", ...], Run [\"statementName\"]. A custom action uses its library name; args follow its `params` key order, null for a missing optional one.",
+      "type": "object",
+      "required": ["action", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "type": "string" },
+        "args": { "type": "array", "items": { "$ref": "#/$defs/summaryValue" } }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "const": "ToAssistant" } } },
+          "then": { "properties": { "args": { "minItems": 1, "maxItems": 2 } } }
+        },
+        {
+          "if": { "properties": { "action": { "const": "OpenUrl" } } },
+          "then": { "properties": { "args": { "minItems": 1, "maxItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "action": { "const": "Set" } } },
+          "then": {
+            "properties": {
+              "args": {
+                "minItems": 2,
+                "maxItems": 2,
+                "prefixItems": [{ "type": "string", "pattern": "^\\$" }]
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "Reset" } } },
+          "then": {
+            "properties": {
+              "args": { "minItems": 1, "items": { "type": "string", "pattern": "^\\$" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "Run" } } },
+          "then": {
+            "properties": {
+              "args": { "minItems": 1, "maxItems": 1, "items": { "type": "string" } }
+            }
+          }
+        }
+      ]
+    },
+    "binding": {
+      "description": "A `$variable` passed to a bindable prop (one whose signature prints `$binding<...>`).",
+      "type": "object",
+      "required": ["$binding"],
+      "additionalProperties": false,
+      "properties": {
+        "$binding": { "type": "string", "pattern": "^\\$" }
+      }
+    },
+    "langError": {
+      "description": "An error object (OpenUI Lang 1.0, section 8.3). Match on `code`. `message` and `hint` are written for the model: never show them to the user.",
+      "type": "object",
+      "required": ["source", "code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "enum": ["parser", "runtime"] },
+        "code": {
+          "description": "docs/API.md lists the codes this version emits. Treat an unknown code as an error.",
+          "type": "string",
+          "examples": [
+            "parse-failed",
+            "limit-exceeded",
+            "no-root",
+            "unknown-component",
+            "unknown-function",
+            "inline-reserved",
+            "excess-args",
+            "missing-required",
+            "null-required",
+            "type-mismatch",
+            "runtime-error"
+          ]
+        },
+        "statementId": { "type": "string" },
+        "component": { "type": "string" },
+        "path": {
+          "description": "JSON Pointer into the arguments, such as `/text` or `/children/2`.",
+          "type": "string",
+          "pattern": "^/"
+        },
+        "message": { "type": "string" },
+        "hint": { "type": "string" },
+        "severity": {
+          "description": "Present only on the `no-root` fallback: the page renders through it.",
+          "const": "warning"
+        }
+      }
+    }
+  }
+}

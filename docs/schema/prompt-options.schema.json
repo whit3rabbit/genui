@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/whit3rabbit/genui/docs/schema/prompt-options.schema.json",
+  "title": "genui system prompt options",
+  "description": "The options argument of genui_prompt (genui-lang PromptSpec). The options are merged over the library spec (`{...spec, ...options}`), so any spec key can be overridden too. A null value means the default. Unknown keys are ignored. A known key with the wrong type fails the call (GENUI_ERR_JSON). The whole argument may also be JSON null. See docs/API.md.",
+  "type": ["object", "null"],
+  "properties": {
+    "tools": {
+      "description": "Tools the model may call through Query and Mutation. A non-empty list turns on toolCalls by default and adds an \"Available Tools\" section.",
+      "type": ["array", "null"],
+      "items": { "$ref": "#/$defs/toolSpec" }
+    },
+    "toolCalls": {
+      "description": "Query, Mutation, @Run and the tool workflow sections. Default: true when `tools` is non-empty.",
+      "type": ["boolean", "null"]
+    },
+    "bindings": {
+      "description": "$variables, @Set, @Reset and the filter sections. Default: the value of toolCalls.",
+      "type": ["boolean", "null"]
+    },
+    "builtinFunctions": {
+      "description": "List the built-in functions (@Count, @Each, ...). Default: toolCalls || bindings.",
+      "type": ["boolean", "null"]
+    },
+    "editMode": {
+      "description": "Add the edit-mode section (patches by statement name). Default: false.",
+      "type": ["boolean", "null"]
+    },
+    "inlineMode": {
+      "description": "Add the inline-mode section. Default: false.",
+      "type": ["boolean", "null"]
+    },
+    "preamble": {
+      "description": "Replaces the first paragraph of the prompt. Default: OpenUI's preamble.",
+      "type": ["string", "null"]
+    },
+    "examples": {
+      "description": "Printed under \"## Examples\", before toolExamples.",
+      "type": ["array", "null"],
+      "items": { "type": "string" }
+    },
+    "toolExamples": {
+      "description": "Printed under \"## Examples\", after examples.",
+      "type": ["array", "null"],
+      "items": { "type": "string" }
+    },
+    "additionalRules": {
+      "description": "Appended as \"- rule\" lines at the very end.",
+      "type": ["array", "null"],
+      "items": { "type": "string" }
+    },
+    "root": {
+      "description": "Spec key. The root component name the prompt names. Default when absent from both spec and options: \"Root\".",
+      "type": ["string", "null"]
+    },
+    "components": {
+      "description": "Spec key. Every entry needs `signature`.",
+      "type": ["object", "null"],
+      "additionalProperties": { "$ref": "#/$defs/signatureSpec" }
+    },
+    "componentGroups": {
+      "description": "Spec key. Groups the component list in the prompt.",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string" },
+          "components": { "type": "array", "items": { "type": "string" } },
+          "notes": { "type": ["array", "null"], "items": { "type": "string" } }
+        }
+      }
+    },
+    "functions": {
+      "description": "Spec key. Custom function signatures for the prompt.",
+      "type": ["object", "null"],
+      "additionalProperties": { "$ref": "#/$defs/signatureSpec" }
+    },
+    "actions": {
+      "description": "Spec key. Custom action signatures for the prompt.",
+      "type": ["object", "null"],
+      "additionalProperties": { "$ref": "#/$defs/signatureSpec" }
+    }
+  },
+  "$defs": {
+    "signatureSpec": {
+      "type": "object",
+      "required": ["signature"],
+      "properties": {
+        "signature": { "type": "string" },
+        "description": { "type": ["string", "null"] }
+      }
+    },
+    "toolSpec": {
+      "anyOf": [
+        { "description": "A tool name alone.", "type": "string" },
+        {
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "name": { "type": "string" },
+            "description": { "type": ["string", "null"] },
+            "inputSchema": {},
+            "outputSchema": {}
+          }
+        }
+      ]
+    }
+  }
+}

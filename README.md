@@ -31,13 +31,15 @@ Pick a binding:
 | Node, browser, Deno | `bindings/typescript` with `genui_ffi.wasm` |
 | A webview whose CSP forbids WebAssembly (Joan) | Call `genui-lang` from Rust. Compiling wasm needs `'wasm-unsafe-eval'`. |
 
+Documentation: [docs/](docs/README.md) (architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, WebAssembly, testing).
+
 ## Safety model
 
 Model output is untrusted, so the core is built to be boring:
 
 - No I/O, no network, no threads, no `unsafe` outside the C boundary. The WebAssembly module imports nothing at all (a test checks this), so it has no means to reach anything outside its own memory.
 - Actions (`@ToAssistant`, `@OpenUrl`, `@Set`, custom actions) come back as data. genui never runs them. `Query` and `Mutation` never fetch: references read their defaults.
-- Every input is bounded: 512 KiB of source, 4096 statements, nesting depth, 200,000 evaluation steps (copying a reused value costs its size), 10,000 array items, 128 levels of evaluation. Past a limit you get an error entry, never a hang or a crash.
+- Every input is bounded: 512 KiB of source, 4096 statements, 96 levels of nesting, 200,000 evaluation steps (copying a reused value costs its size), 10,000 array items, 128 levels of evaluation. Most limits give an error entry. Known exceptions are listed under "Known issues" below.
 - The `pattern` validation rule uses `regex` (linear time) after translating ECMAScript syntax. A pattern whose meaning could differ from JavaScript's comes back `unchecked`, never valid.
 
 ## Quick look
@@ -54,7 +56,9 @@ for chunk in model_reply_chunks {
     let frame = stream.render(&lib, &NoHost); // frame.root is the tree to draw
 }
 let done = stream.finish(&lib, &NoHost);
-let prompt = genui_lang::system_prompt(&library_json, &serde_json::json!({ "bindings": true }))?;
+
+let spec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("library.json")?)?;
+let prompt = genui_lang::system_prompt(&spec, &serde_json::json!({ "bindings": true }))?;
 ```
 
 Swift:
@@ -110,7 +114,7 @@ A component is `{ type, props }`, an action prop `{ actions: [{ action, args }] 
 | Check | Status |
 | --- | --- |
 | Level 1 fixtures (parse, render, errors, state, merge, streaming), Rust | 59 of 59 |
-| Level 1 program cases through Swift and through WebAssembly | 46 each (cases without streaming chunks, a patch, rules, or `@Upper`) |
+| Level 1 program cases through Swift and through WebAssembly | The cases without streaming chunks, a patch, rules, or `@Upper` (46 when the TypeScript suite counts them) |
 | Level 2 (`interactions.json`, running actions) | Not run yet |
 | System prompt vs lang-core | Byte-identical on swift-lang's shared fixture, from Rust, Swift, and WebAssembly |
 | Every prefix of every fixture, streamed | Renders without panicking |
@@ -186,6 +190,17 @@ After that, a release is:
 The Swift and TypeScript packages are not published by this workflow.
 
 Under `act` the publish job stops at the auth step (act has no OIDC token), which makes it safe to run with a `push` event whose `ref` is `refs/tags/v0.1.0`.
+
+## Known issues
+
+Found while writing `docs/` (2026-12-06), confirmed, not fixed yet:
+
+- **Value size is not budgeted.** `+` on strings costs one step whatever the length, and `size_capped` counts a string as one node. A 341-byte reply renders a 16 MiB string; about 30 doublings exhaust memory, which aborts a native host and traps the WebAssembly module.
+- **The step budget is per `$state` default.** `Document::initial_state` gives each default its own 200,000 steps, so many expensive defaults multiply the work (200 defaults ran 2 million steps without an error).
+- **Silent limits.** Arrays past 10,000 items are cut, and a statement nested past 96 levels is dropped, both without an error entry.
+- **`genui_stream_push` after `finish`** counts the finished reply toward the 512 KiB limit before the reset, so a valid new chunk can fail with `GENUI_ERR_LIMIT`.
+- **`genui_alloc` promises alignment 1**, but out-parameter slots are written as pointers. Correct in practice (the allocator returns 8-aligned blocks), undefined behaviour in principle.
+- **The TypeScript wrapper** does not convert pointers with `>>> 0`, so it would fail once the module's memory passes 2 GiB.
 
 ## Not done
 

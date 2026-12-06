@@ -29,8 +29,8 @@ genui.merge(current, patch);                    // edit mode
 genui.validate("", { required: true });         // { result: "invalid", rule: "required" }
 ```
 
-- **Freeing:** handles live in the module's memory, so call `free()` (or use `using`). A stream keeps its library alive, so freeing the library first is safe. `free()` twice is a no-op; any other call after it throws.
-- **Errors** are `GenuiError` with `code` from `ErrorCode` (`invalidArgument`, `json`, `library`, `limit`, `panic`). A string containing a NUL character is refused, not cut.
+- **Freeing:** handles live in the module's memory, so call `free()`, or `using` in code compiled by `tsc` (Node's type stripping does not support `using`). There is no `FinalizationRegistry`: a handle you never free stays allocated for the life of the instance. A stream keeps its library alive, so freeing the library first is safe. `free()` twice is a no-op; any other call after it throws.
+- **Errors** are `GenuiError` with `code` from `ErrorCode` (`invalidArgument`, `json`, `library`, `limit`, `panic`). A string argument containing a NUL character is refused, not cut. `Stream.push` passes bytes with a length, so a NUL there reaches the parser as text.
 - **A trap** (a bug in genui: on wasm a Rust panic aborts) makes that instance unusable. Every later call throws `panic`; load a new instance.
 - **Threads:** an instance is single-threaded. Each Worker loads its own.
 - **`./types`** exports only the JSON types (`RenderResult`, `LangError`, `Json`, guards). A Tauri app that renders in Rust and sends the JSON to its webview can use these without the wasm.
@@ -45,6 +45,8 @@ Compiling WebAssembly in a page needs `'wasm-unsafe-eval'` in `script-src`. If y
 npm test          # sh build-wasm.sh, then node --test test/*.test.ts
 npm run typecheck # tsc -p . (src/ only)
 ```
+
+Node does not strip types under `node_modules`, so the `.ts` exports work only from a symlinked install (`npm install <path>` or a workspace). A consumer's `tsc` also needs `allowImportingTsExtensions` and `esnext.disposable` in `lib`.
 
 Needs:
 - the Rust target: `rustup target add wasm32-unknown-unknown`

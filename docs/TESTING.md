@@ -1,0 +1,258 @@
+# Testing genui
+
+How genui is tested, and how to run, extend and debug each suite. What the code does is in [ARCHITECTURE.md](ARCHITECTURE.md); the C ABI in [API.md](API.md); the bindings in [SWIFT.md](SWIFT.md), [TYPESCRIPT.md](TYPESCRIPT.md) and [WASM.md](WASM.md).
+
+## 1. The suites
+
+Times were measured on 2026-12-06 on an Apple M4 Max (14 cores), macOS, cargo and rustc 1.98.1, Node 22.22.3, Xcode 27.2 (Swift 6.4.2). "Cold" is a build into an empty `CARGO_TARGET_DIR`; "warm" is a re-run with nothing changed. Linux, Windows and GitHub's runners will differ.
+
+| Suite | Protects | Run it alone | Time here | Needs |
+| --- | --- | --- | --- | --- |
+| `genui-lang` unit tests (27, in `src/`) | Lexer, parser depth limit, fence and comment handling, JS number formatting, collation, the ECMAScript regex translation | `cargo test --locked -p genui-lang --lib` | under 0.1 s | Rust |
+| `tests/conformance.rs` (4) | OpenUI 1.0 level 1 fixtures, streaming equals parsing, every prefix renders | `cargo test --locked -p genui-lang --test conformance` | 0.3 s | Rust |
+| `tests/prompt.rs` (9) | System prompt byte-identical to lang-core | `cargo test --locked -p genui-lang --test prompt` | under 0.1 s | Rust |
+| `tests/limits.rs` (6) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
+| `tests/random.rs` (1), default 3000 cases | No panic, hang or unbounded output on garbage | `cargo test --locked -p genui-lang --test random` | 0.5 s (debug) | Rust |
+| `tests/random.rs`, CI pass | Same, 100,000 cases | `GENUI_RANDOM_CASES=100000 cargo test --locked --release -p genui-lang --test random` | 3.0 s run; 8.2 s cold including the release build | Rust |
+| `genui-ffi` unit test (1, `src/lib.rs`) | A UTF-8 character split across two pushes | `cargo test --locked -p genui-ffi --lib` | under 0.1 s | Rust |
+| `tests/abi.rs` (3) | `genui.h` declares exactly what `lib.rs` exports; version and error codes agree | `cargo test --locked -p genui-ffi --test abi` | under 0.1 s | Rust |
+| `tests/surface.rs` (6) | Every C entry point, called from Rust through the same symbols | `cargo test --locked -p genui-ffi --test surface` | under 0.1 s | Rust |
+| `tests/c_smoke.rs` (1) | The header compiles as C11 with `-Werror`, links against the static library, and drives a reply | `cargo test --locked -p genui-ffi --test c_smoke` | 0.3 s warm | A C compiler (`cc` or `$CC`) |
+| Doc test (1, `genui-lang/src/lib.rs`) | The crate-level example compiles and runs | `cargo test --locked -p genui-lang --doc` | 0.2 s | Rust |
+| Whole workspace | All of the above except the long random pass | `cargo test --locked` | 3.1 s warm, 8.4 s cold; 59 tests | C compiler |
+| TypeScript (10) | The wasm module imports nothing, 46 conformance cases, prompt, streaming, errors, no leaks | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
+| TypeScript types | `tsc` over `src/` and `test/` | `cd bindings/typescript && npm run typecheck` (CI: `npx --yes --package typescript@5.8.3 tsc -p .`) | 1.0 s | `tsc` (5.8.3 here) |
+| Swift (8) | The same 46 conformance cases, prompt, streaming, errors through the xcframework | `cd bindings/swift && ./build-xcframework.sh && swift test` | `swift test` 2 to 3 s; the xcframework script 1.7 s warm, its two release builds 9.4 s cold | macOS, Xcode 16 or later, `aarch64-apple-darwin` and `x86_64-apple-darwin` targets |
+
+All of these passed on the date above. The `--locked` flag matches CI: a stale `Cargo.lock` fails instead of being rewritten.
+
+Before committing, run the list in [AGENTS.md](../AGENTS.md) section 3 (fmt, clippy for the host and for wasm32, the tests, both bindings).
+
+## 2. Conformance harness (`crates/genui-lang/tests/conformance.rs`)
+
+### Discovery
+
+`conformance_1_0` loads `tests/fixtures/1.0/library.json` once, then walks every folder of `tests/fixtures/1.0/` (an area), and every folder inside it (a case), both sorted by name. The case id is `<area>/<case>`. Nothing is listed by hand: a new case folder is run on the next `cargo test`. There are 59 cases today.
+
+Custom function `@Upper(text)` is declared in the fixture library without code, so the harness supplies it through `TestHost`. Any other custom function fails with `unknown`.
+
+### What a case is, in the order `run_case` checks
+
+1. **`validation.json`** (only `state/005-validation-rules`): each `{ rules, value, valid }` goes through `validate`, and only pass or fail is compared. An `Unchecked` result makes the whole case `PARTIAL`, see the gap in section 8.
+2. **`chunks.json`** (the 4 `streaming/` cases): every chunk is pushed into a `Stream` and rendered (each render must not panic), then the stream is finished. The finished text is parsed and compared with `expected.json`, and so is a batch parse of the joined chunks. Both must match: that is invariant 3 in AGENTS.md, "streaming equals parsing".
+3. **`patch.oui`** (the 5 `editing/` cases): `merge(input, patch)`, then the merged text is parsed and compared. `statements` is the list of names at column 0 followed by `=` (not `==`), read from the merged text.
+4. **Otherwise** `input.oui` is parsed and compared. A case whose id contains `-roundtrip-` (only `grammar/010-roundtrip-tree`) also serializes the rendered root with `serialize`, parses that text again, and expects the same `root`.
+
+`interactions.json` (level 2: clicks, typing, tool results) is never read. Those 12 cases still run their level 1 check from `input.oui`.
+
+### How results are compared
+
+`canonical` renders the document with its initial state and builds `{ root, errors: [{code, statementId}], errorObjects, unresolved, orphans, incomplete, state }`. `compare` follows `fixtures/1.0/README.md`:
+
+| Key | Rule |
+| --- | --- |
+| `root`, `incomplete` | Exact |
+| `errors` | Same length, and a multiset match where each expected entry claims one actual entry that agrees on the keys it lists. Entries listing more keys claim first. An entry without `statementId` matches any statement |
+| `unresolved`, `orphans` | As sets |
+| `state` | Exact, only when `expected.json` has it |
+| `statements` | Exact, only when present (editing cases) |
+| `errorObjects` | Each expected object claims an actual error that agrees on its listed keys. `message` and `hint` are never listed |
+
+The test prints `FAIL <id>` with one line per differing key and its expected and actual value, then `<n> cases, <f> failed, <p> partial`. It asserts only that `failed` is 0. See the output with:
+
+```bash
+cargo test --locked -p genui-lang --test conformance -- --nocapture
+```
+
+### The other three tests in the file
+
+- `harness_detects_a_wrong_expectation`: changes `root`, `errors`, `unresolved`, `orphans` and `incomplete` one at a time in `errors/012-validate-array-elements` and checks `compare` notices. This is what keeps the harness able to fail.
+- `every_prefix_renders`: every character prefix of every `input.oui`, `patch.oui` and joined `chunks.json`, parsed as unfinished and rendered. It must not panic and must render more than 1000 prefixes.
+- `worked_example_frames_have_no_errors`: Appendix A of the spec. After every chunk of `streaming/001-worked-example`, no errors and a root object.
+
+### What each area covers
+
+From each area's `README.md` in the fixtures:
+
+| Area | Cases | Covers |
+| --- | --- | --- |
+| `actions` | 10 | Action order and shape, lone action vs `Action([...])`, query and mutation defaults. All but `011` also have `interactions.json` (not run) |
+| `editing` | 5 | Edit-mode merge: replace, append, delete by name, removing what `root` no longer reaches, fenced patches |
+| `entry` | 7 | Which statement renders: `root`, else the first call of the root component with `no-root` |
+| `errors` | 12 | Removing the smallest broken unit, with the right code and statement |
+| `evaluation` | 9 | Statement kinds, references and cycles, operator coercion, built-ins, custom functions |
+| `grammar` | 7 | Fences, comments, string and number lexing, minus signs, precedence, the serialization round trip |
+| `state` | 5 | Auto-declared `$names`, bindings, form scope (with `interactions.json`), validation rules |
+| `streaming` | 4 | Chunked text equals batch text, Appendix A |
+
+### What the Swift and TypeScript suites run
+
+`bindings/typescript/test/genui.test.ts` ("conformance program cases render as expected") and `bindings/swift/Tests/GenuiTests/GenuiTests.swift` (`conformanceProgramCases`) walk the same folders and skip a case that:
+
+| Skipped when | Cases | Why |
+| --- | --- | --- |
+| No `input.oui` (it has `chunks.json`) | 4 | Streaming is covered by the Rust harness |
+| Has `patch.oui` | 5 | Editing is covered by the Rust harness |
+| Has `validation.json` | 1 | No program to render |
+| `input.oui` contains `@Upper` | 3 (`evaluation/010`, `evaluation/011`, `errors/014`) | The C ABI has no host callback for custom functions yet (README, "Not done") |
+
+That leaves 46 (TypeScript prints `# 46 cases`; the Swift test prints no count). Both assert at least 30 ran. They compare `root`, `incomplete`, `unresolved` and `orphans` as sets, error codes as a sorted list, and `state` when expected. They do not compare `statementId` or `errorObjects`, and do not run the round trip.
+
+## 3. Random inputs (`crates/genui-lang/tests/random.rs`)
+
+No fuzzing dependency. A xorshift64* generator seeded per case: case `n` uses seed `0x9E3779B97F4A7C15 ^ (n + 1)`, so case `n` is the same input whatever the total count.
+
+- **Even cases:** a fixture `input.oui` (seeds are every `input.oui` under `fixtures/1.0`, sorted by text) with 1 to 4 random edits on character boundaries: insert a token, delete up to 11 characters, or duplicate up to 39.
+- **Odd cases:** "soup", up to 59 tokens from `TOKENS` (operators, quotes, escapes, keywords, `@Each(`, `Query(`, component calls, fences, `]]>openui:`, comments, `é`, an emoji, U+2028).
+
+`check` runs on each input: `prepare`; parse, initial state and render both unfinished and finished; serialize the finished root and parse it again; stream it in three chunks and finish; `merge` it with a fixed patch. It fails on a panic, on a rendered root over 64 MiB, or when one case takes 5 seconds or more.
+
+| Variable | Effect |
+| --- | --- |
+| `GENUI_RANDOM_CASES=<n>` | Run cases `0..n`. Default 3000 |
+| `GENUI_RANDOM_TRACE=1` (any value) | Print `case <n>` before generating each case and `input <text>` before checking it, to stderr |
+| `GENUI_RANDOM_ONLY=<n>` | Check only case `n`. Must be below `GENUI_RANDOM_CASES`: `GENUI_RANDOM_ONLY=5000` with the default 3000 checks nothing and passes |
+
+### Reproducing and minimising a failure
+
+A panic is caught and reported as `case <n> failed: <message>` with the input. Then:
+
+1. Re-run that case alone, with output shown:
+   ```bash
+   GENUI_RANDOM_CASES=<n+1> GENUI_RANDOM_ONLY=<n> \
+     cargo test --locked -p genui-lang --test random -- --nocapture
+   ```
+2. Copy the input into a new test (section 7) and shrink it by hand: delete statements, then arguments, while it still fails. Keep the smallest one.
+3. Fix, and keep the test. `tests/limits.rs` `set_value_that_contains_its_own_action_terminates` is one that came from case 8450.
+
+**A stack overflow is not a panic.** It aborts the whole test process before `catch_unwind` can name the case: you get `thread ... has overflowed its stack` and no case number. Run with `GENUI_RANDOM_TRACE=1` and `--nocapture`; the last `case`/`input` lines printed are the culprit. Then reproduce it on a small stack (section 4).
+
+Release vs debug: CI's long pass runs with `--release`, which turns off debug assertions and integer overflow checks. The default 3000 cases in `cargo test` run in debug and do check them.
+
+The fixture seeds are part of the input: adding or changing a fixture `input.oui` changes what the even case numbers generate, so an old case number may no longer reproduce after a re-vendor. Copy the input into a test, not just the number.
+
+## 4. Limits (`crates/genui-lang/tests/limits.rs`)
+
+One test per bound in AGENTS.md invariant 2, using a two-component library:
+
+| Test | Limit |
+| --- | --- |
+| `oversized_reply_is_refused_whole` | `MAX_SOURCE_BYTES`: `limit-exceeded`, null root |
+| `runaway_evaluation_stops_with_runtime_error` | Step budget: three nested `@Each` over 100 items, `runtime-error` within 10 s |
+| `deep_nesting_drops_the_statement` | Parser depth: 10,000 nested brackets drop that statement, the rest renders |
+| `reference_fan_out_is_linear` | 40 statements each referencing the next twice (2^40 paths) finish within 10 s |
+| `long_reference_chain_stops_with_runtime_error` | `MAX_EVAL_DEPTH`: a 4000-statement chain |
+| `set_value_that_contains_its_own_action_terminates` | The `in_set_value` guard |
+
+The last two run inside `small_stack`, a thread with a 2 MiB stack (`2 << 20`). That is Rust's default for spawned threads and smaller than a typical host main thread, so a recursion that grows with input fails here before it fails in an app. A test for anything recursive belongs inside `small_stack`.
+
+## 5. FFI tests (`crates/genui-ffi/tests/`)
+
+### `abi.rs`
+
+Reads `include/genui.h` and `src/lib.rs` as text (`include_str!`).
+- `GENUI_ABI_VERSION` and every `GENUI_OK` / `GENUI_ERR_*` `#define` equal the Rust constants.
+- The set of names after `extern "C" fn ` in `lib.rs` equals the set of `genui_*(` names preceded by a space or `*` in the header, and there are at least 15.
+
+`genui_alloc` and `genui_dealloc` live in `src/wasm.rs`, compiled only for `target_family = "wasm"`. They are not in the header, so if they were in `lib.rs` this test would fail. Keep wasm-only exports in `wasm.rs`.
+
+### `surface.rs`
+
+Calls every entry point from Rust: bad and valid library specs with `genui_last_error`, prompt and render, a stream with a split UTF-8 character and user state, the size limit on `genui_stream_push`, merge and validate (including `unchecked`), and null handles and null output pointers. Each of the 15 exports is called here or in `abi.rs`.
+
+### `c_smoke.rs` and `tests/c/smoke.c`
+
+1. `cargo test` refreshes only the `rlib`, so the test runs `cargo build -p genui-ffi --lib --message-format=json-render-diagnostics` itself (with `--release` when the test was built without debug assertions) and never links a stale archive.
+2. It reads the archive path (`libgenui_ffi.a`, or `genui_ffi.lib` on Windows) from the `compiler-artifact` messages. It never derives the path from its own executable: AGENTS.md notes that newer cargo moved test binaries out of `deps/`. With cargo 1.98.1 here they were still in `target/debug/deps/`; reading cargo's messages works with either layout.
+3. It compiles `smoke.c` with `$CC` (default `cc`), `-std=c11 -Wall -Wextra -Werror`, `-I include`, and the archive, into `CARGO_TARGET_TMPDIR`.
+4. Extra link flags for Rust's std: macOS `-lc -lm`; Linux `-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc`. No flags are added on Windows, and it has never run there. If a link fails after a toolchain change, compare with `cargo rustc -p genui-ffi --lib -- --print native-static-libs`.
+5. It runs the program with `fixtures/1.0/library.json` and expects exit 0 and the single line `ok`. A failing `CHECK` prints its line and `genui_last_error`.
+
+Without a C compiler the test fails; it never skips.
+
+## 6. Binding tests
+
+### TypeScript (`bindings/typescript/test/genui.test.ts`)
+
+`npm test` runs `build-wasm.sh` (`cargo rustc --profile wasm --target wasm32-unknown-unknown --crate-type cdylib`, then a copy into the folder), then `node --test test/*.test.ts`. Node 22.18 or later runs `.ts` directly. Pass the glob: Node 22 `node --test test/` finds no `.ts` files.
+
+- The module's import list is `[]` (AGENTS.md invariant 5) and the ABI version is 1.
+- The 46 conformance cases (section 2).
+- Streaming split inside a UTF-8 character equals a batch render; user state survives; actions are data; the prompt is byte-identical to `expected-prompt.txt`.
+- Errors carry code and message and leave the instance usable; a double `free` is safe; freeing the library before its stream is safe.
+- **Leak test** ("memory stays flat across many calls"): a separate instance runs 50 warm-up rounds of every call (error paths included), records `memory.buffer.byteLength`, runs 2,000 more and requires the same length. A missed `genui_dealloc` or `genui_string_free` grows memory. Memory grows in 64 KiB pages and the allocator reuses free space, so a leak of a few bytes per round might not cross a page in 2,000 rounds; a leaked string or handle per call does.
+
+`build-wasm.sh` copies from `target/wasm32-unknown-unknown/wasm/` under the repo root, so it does not follow `CARGO_TARGET_DIR`.
+
+### Swift (`bindings/swift/Tests/GenuiTests/GenuiTests.swift`)
+
+Swift Testing, 8 tests. `build-xcframework.sh` builds release static libraries for both macOS architectures, joins them with `lipo`, and adds iOS slices only when `aarch64-apple-ios` and `aarch64-apple-ios-sim` are installed (here they are not: "macOS slice only"). Re-run it after any Rust change: `swift test` links the xcframework as it is.
+
+Covered: ABI version, the 46 conformance cases, a split UTF-8 stream equals batch, user state and actions as data, prompt byte-identity, merge and validate (including `unchecked`), error codes, and a stream outliving its library. The prompt test passes no options, unlike the Rust and TypeScript tests (`{ tools: spec.tools }`): the options merge over the spec, which already holds `tools`, and re-encoding them through `JSONSerialization` would reorder keys. There is no leak test on the Swift side.
+
+## 7. Adding a regression test
+
+| The bug is in | Put the test in |
+| --- | --- |
+| Lexing, parsing, fences, number formatting, collation, the regex translation | A `#[cfg(test)]` module in that `src/` file. A new regex construct always gets a `rules.rs` case (AGENTS.md section 5) |
+| Behaviour the spec defines (render result, errors, merge, streaming) | First check whether upstream OpenUI has a fixture. The vendored fixtures are never edited; add a Rust test that builds the program inline, or get the case into OpenUI and re-vendor (section 9) |
+| A hang, crash, recursion or a limit | `tests/limits.rs`, inside `small_stack` if anything recurses, with a time bound if it could hang |
+| An input found by `random.rs` | The minimised input in `tests/limits.rs` (if it is about a limit or the stack) with a comment naming the case number, as `set_value_that_contains_its_own_action_terminates` does |
+| The prompt text | `tests/prompt.rs` |
+| A C entry point's arguments, ownership or error codes | `crates/genui-ffi/tests/surface.rs`; for C compilation or linking, `tests/c/smoke.c` |
+| The header vs the exports | Already `abi.rs`; adding a function means the full list in AGENTS.md section 4 |
+| JS memory, traps, `Uint8Array` views | `bindings/typescript/test/genui.test.ts` |
+| Swift wrapping, `JSONValue` decoding | `bindings/swift/Tests/GenuiTests/GenuiTests.swift` |
+
+A JSON shape change touches Rust, Swift and TypeScript together (AGENTS.md invariant 6); test it in all three.
+
+## 8. Known gaps
+
+- **An `unchecked` validation case passes.** In `run_case`, any `Validation::Unchecked` in `validation.json` returns `Err`, counted as `PARTIAL`, and the test asserts only on failures. It also discards that case's other diffs. Today it prints `0 partial`; check the `--nocapture` line after touching `rules.rs`.
+- Level 2 (`interactions.json`, 12 cases) is not run.
+- The binding suites compare error codes only, not `statementId` or `errorObjects`.
+- `random.rs` seeds only from `input.oui`; streaming and editing fixtures are not mutated, and `merge` always gets the same patch.
+- Only two limits tests run on the 2 MiB stack; `deep_nesting_drops_the_statement` runs on the test harness's own thread.
+- No test of the TypeScript wrapper marking an instance dead after a `WebAssembly.RuntimeError` (a trap).
+- `harness_detects_a_wrong_expectation` does not mutate `state`, `statements` or `errorObjects`.
+
+## 9. Re-vendoring the OpenUI fixtures
+
+Do this as its own change. Steps:
+
+1. Clone `https://github.com/thesysdev/openui` and check out the new commit.
+2. Replace `crates/genui-lang/tests/fixtures/1.0/` with that commit's `spec/fixtures/1.0/`, whole (delete removed cases too).
+3. Replace `crates/genui-lang/tests/fixtures/prompt/expected-spec.json` and `expected-prompt.txt` with the files from `packages/swift-lang/Tests/SharedFixtureTests/Fixtures/`.
+4. Diff `packages/lang-core/src/parser/prompt.ts` between the old and new commit, and port any change to `crates/genui-lang/src/prompt.rs`.
+5. Update the full commit hash in `fixtures/NOTICE.md`, the short one in AGENTS.md section 2, and the license text in `NOTICE.md` if upstream's changed.
+6. Run everything: `cargo test --locked` (watch `cases, failed, partial` with `--nocapture`), the long random pass, and both bindings. New `@Upper` cases change the binding count of 46; update the README and the binding READMEs if it moves.
+7. Note in the commit message which new cases needed code changes.
+
+## 10. CI and `act`
+
+`.github/workflows/ci.yml` runs on every branch push, pull requests, by hand, and when called by `publish.yml`:
+
+| Job | Runner | Steps |
+| --- | --- | --- |
+| `test` | ubuntu-22.04 | `cargo fmt --check`, clippy (`--all-targets -D warnings`), `cargo test --locked`, then 100,000 random cases in release |
+| `msrv` | ubuntu-22.04 | Rust 1.82, `cargo update -p indexmap --precise 2.7.1`, `cargo test` |
+| `typescript` | ubuntu-22.04 | clippy for wasm32 (`src/wasm.rs` compiles only there), Node 22, `npm test`, `tsc` 5.8.3 through `npx` |
+| `swift` | macos-15 | `./build-xcframework.sh && swift test` |
+
+**MSRV pin.** `rust-version` is 1.82. The committed lock resolves `indexmap` 2.14, which needs 1.85, so the job pins 2.7.1 in its own checkout. It checks genui's code against 1.82, not the lock, and runs without `--locked`. Never commit that pin. AGENTS.md notes that 1.82 uses the old test-binary layout, so a layout bug shows only on stable.
+
+**`act`.** The three Linux jobs run locally; the command is in the README's CI section (Colima's Docker socket, `catthehacker/ubuntu:act-22.04`, `linux/arm64`, `/dev/null` for secrets, env, vars and inputs). Change `-j test` to `-j msrv` or `-j typescript`. The `swift` job cannot run under `act`; run its command on a Mac.
+
+What a passing `act` run does not prove: x86_64 Linux (the documented runs used `linux/arm64`), GitHub's hosted images (act containers run as root with different tools), macOS or Windows in CI, caching, and anything in a real GitHub run. Per the README, GitHub's own runners have not run these jobs yet. `act` was not run while writing this document.
+
+**Publish dry run.** `publish.yml` runs on `v*` tags: the `checks` job calls `ci.yml`, then `publish` checks that the tag names the version of both crates, gets a crates.io token through `rust-lang/crates-io-auth-action` (OIDC), and publishes. The README says that under `act` the publish job stops at that auth step, because act has no OIDC token, so a run with a `push` event whose `ref` is `refs/tags/v0.1.0` cannot publish. The event file and command, built from the README's CI command (not run for this document):
+
+```bash
+printf '{"ref":"refs/tags/v0.1.0"}\n' > "${TMPDIR:-/tmp}/genui-tag.json"
+act push -e "${TMPDIR:-/tmp}/genui-tag.json" -W .github/workflows/publish.yml \
+  -P ubuntu-22.04=catthehacker/ubuntu:act-22.04 \
+  --container-architecture linux/arm64 --container-daemon-socket - --no-cache-server \
+  --secret-file /dev/null --env-file /dev/null --var-file /dev/null --input-file /dev/null
+```
+
+The tag must name the version in `Cargo.toml` (0.1.0 today) or the version check stops first. If the auth step ever gets a token under `act`, stop the run.

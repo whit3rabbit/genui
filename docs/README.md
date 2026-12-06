@@ -1,0 +1,14 @@
+# genui documentation
+
+| Doc | For | What it holds |
+| --- | --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Contributors | The pipeline from reply text to summary JSON, streaming, state, limits and the evaluation budget, the regex translation, how the C ABI and the bindings sit on the core |
+| [API.md](API.md) | Everyone | The library spec, the render result and summary tree, every error code, validation rules, prompt options, the C ABI reference, and how the Rust, Swift and TypeScript APIs map |
+| [schema/](schema) | Host authors | JSON Schema (draft 2020-12) for the render result, the validation result and the prompt options |
+| [RUST.md](RUST.md) | Rust and Tauri hosts | Using `genui-lang` directly, custom functions through `Host`, Tauri commands and events |
+| [SWIFT.md](SWIFT.md) | Swift hosts | The Swift package, the xcframework, a SwiftUI renderer, Swift 6 concurrency |
+| [TYPESCRIPT.md](TYPESCRIPT.md) | JavaScript hosts | The TypeScript wrapper in Node, browsers, workers and bundlers; Content Security Policy |
+| [WASM.md](WASM.md) | Any WebAssembly host | Building the module, its exports, the memory protocol, traps, driving it without the wrapper |
+| [TESTING.md](TESTING.md) | Contributors | Every test suite, the conformance harness, random tests, CI and `act`, re-vendoring the fixtures |
+
+Start with the [README](../README.md) for what genui is, and [AGENTS.md](../AGENTS.md) for the rules that hold when changing it.

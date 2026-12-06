@@ -27,7 +27,7 @@ try Genui.merge(current: current, patch: patch)
 try Genui.validate(valueJSON: #""""#, rulesJSON: #"{"required": true}"#)   // .invalid(rule: "required")
 ```
 
-- **Errors** are `GenuiError` with a `code` (`.invalidArgument`, `.json`, `.library`, `.limit`, `.panic`) and a message. A string containing a NUL character is refused, not cut.
+- **Errors** are `GenuiError` with a `code` (`.invalidArgument`, `.json`, `.library`, `.limit`, `.panic`) and a message. A C-string argument (reply text for `render`, spec, options, merge input, state name and value) containing a NUL character is refused, not cut. `GenuiStream.push` passes bytes with a length, so a NUL there reaches the parser as text.
 - **Memory:** handles are freed in `deinit`. A stream keeps its library alive.
 - **Results:** `RenderResult` is `Codable`. `root` and `state` are `JSONValue`, with `component`, `actionSteps` and `binding` accessors. Those accessors go by shape: a plain data object with the same keys matches too.
 - **Validation:** `ValidationResult.unchecked` is never valid. It means the pattern could mean something else in JavaScript.

@@ -1,11 +1,11 @@
 # AGENTS.md: genui
 
-genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeScript (WebAssembly). Users and the public API are in [README.md](README.md). This file holds the rules and the lessons for changing it.
+genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeScript (WebAssembly). Users and the public API are in [README.md](README.md); the full documentation is in [docs/](docs/README.md) (ARCHITECTURE.md for internals, API.md for the wire format and JSON schemas, TESTING.md for every suite). This file holds the rules and the lessons for changing it.
 
 ## 1. Invariants
 
 1. **Model output is untrusted.** The core does no I/O, starts no threads, and never runs an action or fetches a `Query` or `Mutation`. Actions come back as data. `genui-lang` is `#![forbid(unsafe_code)]`; `unsafe` lives only in `genui-ffi`.
-2. **Every input is bounded, and a limit is an error, never a hang, a crash or silent truncation.** The constants are `MAX_SOURCE_BYTES`, `MAX_STATEMENTS`, `parser::MAX_DEPTH`, `eval::MAX_STEPS`, `eval::MAX_ARRAY` and `eval::MAX_EVAL_DEPTH`. Copying a value costs its size (`Value::size_capped`), so reusing a statement cannot multiply work for free. A new feature that loops or copies must charge the budget.
+2. **Every input is bounded, and a limit should be an error, never a hang, a crash or silent truncation.** This is the goal, not yet the state: the README's "Known issues" lists where the code falls short (value size not budgeted, a budget per `$state` default, silent `MAX_ARRAY` and `MAX_DEPTH`). Close those before adding a feature that makes them worse. The constants are `MAX_SOURCE_BYTES`, `MAX_STATEMENTS`, `parser::MAX_DEPTH`, `eval::MAX_STEPS`, `eval::MAX_ARRAY` and `eval::MAX_EVAL_DEPTH`. Copying a value costs its size (`Value::size_capped`), so reusing a statement cannot multiply work for free. A new feature that loops or copies must charge the budget.
 3. **Streaming equals parsing.** A stream re-parses the whole buffer on each render, so the finished result is exactly a batch render. Do not add incremental state that could make them differ.
 4. **`unchecked` is never valid.** When a regex pattern's meaning could differ between ECMAScript and Rust's `regex`, the answer is `Validation::Unchecked`. Every binding keeps that as its own case.
 5. **The WebAssembly module imports nothing.** A test fails on any import. Do not add a dependency that pulls in `wasm-bindgen`, `getrandom` or a clock.
@@ -61,7 +61,7 @@ Ownership rules hold everywhere:
 ## 5. Lessons
 
 - **`c_char` is unsigned on aarch64 Linux and signed on macOS.** `ptr as *mut u8` passes clippy on a Mac and fails `unnecessary_cast` on Linux. Use `.cast::<u8>()`.
-- **Cargo's output layout changed.** Newer cargo puts test binaries in `target/<profile>/build/<pkg>/<hash>/out/`, not `deps/`. Never derive an artifact path from `current_exe()`: `c_smoke.rs` reads it from `cargo build --message-format=json`. Rust 1.82 still uses the old layout, so only the stable job caught this.
+- **Cargo's output layout depends on the version.** Cargo 1.100 (CI's stable under `act`, 2026-12-06) put test binaries in `target/<profile>/build/<pkg>/<hash>/out/`; cargo 1.98 on the Mac still used `deps/`. Never derive an artifact path from `current_exe()`: `c_smoke.rs` reads it from `cargo build --message-format=json`. Rust 1.82 still uses the old layout, so only the stable job caught this.
 - **`cargo test` does not rebuild the `staticlib`.** The C test builds it first, or it links a stale archive.
 - **`serde_json::json!` is quadratic on deep trees.** It re-serializes subtrees. The evaluator's summary builds `Map`s directly (`obj`, `step_json`).
 - **Stack depth.** A chain of 4000 statements, or a `@Set` that names its own statement, once overflowed the stack. `MAX_EVAL_DEPTH` and the `in_set_value` guard prevent it. `tests/limits.rs` runs on a 2 MiB thread to keep it so.
@@ -73,3 +73,45 @@ Ownership rules hold everywhere:
 - **The TypeScript leak test** compares `memory.buffer.byteLength` over 2,000 rounds of every call, the error paths included. A missed `genui_dealloc` or `genui_string_free` shows up there.
 - **crates.io:** trusted publishing can be set up only for a crate that already exists, so the first publish of a new crate needs an API token. The names `openui` and `openui-lang` belong to other Rust implementations of OpenUI Lang. Do not confuse them with this one.
 - **MSRV:** the lock resolves `indexmap` 2.14, which needs Rust 1.85. The MSRV job pins 2.7.1 in its own copy. Do not commit that pin.
+
+### Core (`crates/genui-lang`)
+
+- **A new `Evaluator` is a fresh 200,000-step budget and an empty memo.** `Document::initial_state` builds one per `$state` default (`document.rs`), which is why many defaults multiply the work. Create evaluators per render, not per statement.
+- **`size_capped` counts nodes, not bytes** (`value.rs`). Anything that grows a string or a value without adding nodes (string `+`) is unbudgeted until it gets its own charge.
+- **A redefined statement keeps its first position** (`IndexMap::insert`, `document.rs`): last definition wins in value, not in order. `MAX_STATEMENTS` counts distinct names.
+- **`analyze::Checker::check` mirrors `Evaluator::check`.** A schema rule changed in one must change in the other.
+- **`validate` (the field rules) is never called by evaluation**, only by hosts (`rules.rs`).
+- **Library functions and actions come from `schema.functions` / `schema.actions`**; the top-level `functions` / `actions` give only their prompt signatures (`library.rs`).
+- **A spec without `schema.properties` turns every `$defs` entry into a component** (`Library::from_value`), so helper defs like `ActionExpression` become components and action props are refused. The fixture library depends on `properties`.
+- **`schema` is the one required key.** `components[*].signature` is needed only by the prompt, so a spec `Library` accepts can still fail in `system_prompt` (`prompt.rs`, `SignatureSpec`).
+- **Silent drops:** `"type": "integer"` accepts 1.5; `@Set` with a non-`$` target, `@ToAssistant()` with no argument and `@Run` with a string are dropped without an error (`eval.rs`). Decide on each before relying on it.
+- **`Stream` semantics:** a `push` after `finish` clears the buffer and every state value, user input included, with no signal. `render` after `finish` is non-final and hides the last statement's errors; re-render with `finish`. `Stream::push` has no size check (only the C ABI refuses chunks; a render past 512 KiB is one `limit-exceeded` entry). `set_state` does not validate the name, and nothing unsets a value, so a host implements `@Reset` from `Document::initial_state`.
+
+### C ABI and WebAssembly (`crates/genui-ffi`)
+
+- **`genui_stream_push` measures the size limit before a finished stream resets**, so a push after a large finished reply can fail with `GENUI_ERR_LIMIT` (`lib.rs`). Fix by resetting first.
+- **`genui_render` never returns `GENUI_ERR_LIMIT`.** Oversized text is a render with one `limit-exceeded` entry; only push and merge refuse with code 4.
+- **`genui_alloc` gives alignment 1, but out slots are written as pointers** (`*mut *mut c_char`). Undefined behaviour in principle; dlmalloc returns 8-aligned blocks in practice. Allocate with pointer alignment.
+- **`is_final` is a Rust `bool`.** A wasm host passing anything but 0 or 1 is undefined behaviour; nothing checks it.
+- **The module declares no memory maximum**, and a host cannot add one to a memory the module defines. Only the engine caps it. Running out of memory inside a call traps.
+- **In V8, a render that grows memory a lot runs about 50 times slower than native** (garbage collection and `memory.grow`: 12.4 s against 0.26 s on a 22-line doubling program). Time limits must come from the host (a Worker it can terminate).
+- **Pointers come back to JavaScript as signed `i32`.** Past 2 GiB they are negative; use `>>> 0` before indexing (`bindings/typescript/src/index.ts` does not yet).
+- **A Rust host re-exporting the C ABI must `pub use genui_ffi;`**, or its staticlib contains none of the `genui_*` symbols.
+
+### Bindings
+
+- **Node 22 type stripping does not support `using`**, and does not strip under `node_modules`. Tests and examples use `try`/`finally` with `free()`; the `.ts` package exports work only from a symlinked install. A consumer's `tsc` needs `allowImportingTsExtensions` and `esnext.disposable`.
+- **`build-wasm.sh` copies from `<repo>/target`** and ignores `CARGO_TARGET_DIR`.
+- **A SwiftPM path dependency's identity is the folder name**: consumers write `.product(name: "Genui", package: "swift")`.
+- **`build-xcframework.sh` deletes the xcframework before rebuilding.** A concurrent `swift build` of a dependent package then fails with "does not contain a binary artifact".
+- **Use `swift test --scratch-path <tmp>`** to keep `.build` out of a checkout other sessions share.
+- **Swift `JSONValue`:** numbers are `Double` (integers past 2^53 lose precision) and `.object` is a `Dictionary` (prop and state order is lost). Decoding failures throw `DecodingError`, not `GenuiError`.
+- **NUL:** every C-string argument refuses a NUL in both bindings, but `push` sends bytes with a length, so a NUL in a pushed chunk reaches the parser.
+- **Tauri:** `pub` `#[tauri::command]` functions cannot live in the crate root `lib.rs` (E0255); `OpenerExt::open_url` from Rust ignores the opener capability scope, so the host's own `https` check is the only one (docs/RUST.md).
+
+### Tests
+
+- **`GENUI_RANDOM_ONLY=N` with N at or above `GENUI_RANDOM_CASES`** runs nothing and passes. Re-vendoring fixtures changes what the even case numbers generate, so copy a failing input into a test, not just its number.
+- **An unchecked validation result counts as "partial" in `conformance.rs`**, not a failure. Read the `--nocapture` summary after touching `rules.rs`.
+- **The 100,000-case random pass runs in release**, where overflow checks are off; only the 3000 debug cases check them.
+- **The binding conformance tests compare error codes only**, not `statementId`; level 2 (`interactions.json`) runs nowhere. Gaps are listed in docs/TESTING.md section 8.

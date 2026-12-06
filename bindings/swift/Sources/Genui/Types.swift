@@ -94,7 +94,8 @@ public struct RenderResult: Sendable, Hashable, Codable {
     public let unresolved: [String]
     /// Statements the entry never reaches.
     public let orphans: [String]
-    /// The last statement is still open (only while streaming).
+    /// The text ended inside an unclosed string or bracket. Usually while streaming, but a
+    /// final render that ends that way is incomplete too.
     public let incomplete: Bool
     /// State values after this render, `["$name": value]`.
     public let state: [String: JSONValue]

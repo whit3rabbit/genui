@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/whit3rabbit/genui/docs/schema/validation-result.schema.json",
+  "title": "genui validation result (ABI version 1)",
+  "description": "What genui_validate returns. `unchecked` is never valid: the `pattern` rule could not be checked with ECMAScript's meaning. See docs/API.md.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["result"],
+      "additionalProperties": false,
+      "properties": { "result": { "const": "valid" } }
+    },
+    {
+      "description": "The first failing rule, in the rules object's key order.",
+      "type": "object",
+      "required": ["result", "rule"],
+      "additionalProperties": false,
+      "properties": {
+        "result": { "const": "invalid" },
+        "rule": {
+          "enum": ["required", "email", "url", "numeric", "minLength", "maxLength", "min", "max", "pattern"]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["result", "rule"],
+      "additionalProperties": false,
+      "properties": {
+        "result": { "const": "unchecked" },
+        "rule": { "const": "pattern" }
+      }
+    }
+  ]
+}

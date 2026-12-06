@@ -47,7 +47,9 @@
 #define GENUI_ERR_JSON 2
 /* The library spec was rejected. */
 #define GENUI_ERR_LIBRARY 3
-/* A stream or input would pass the source size limit (512 KiB); nothing was added. */
+/* genui_stream_push or genui_merge input would pass the source size limit (512 KiB); nothing
+ * was added. genui_render does not return this: oversized text gives a render whose errors
+ * hold one "limit-exceeded" entry. */
 #define GENUI_ERR_LIMIT 4
 /* A panic was caught: a bug in this library. Nothing happened. */
 #define GENUI_ERR_PANIC 5

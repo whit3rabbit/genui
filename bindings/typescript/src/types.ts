@@ -50,7 +50,8 @@ export interface RenderResult {
   unresolved: string[];
   /** Statements the entry never reaches. */
   orphans: string[];
-  /** The last statement is still open (only while streaming). */
+  /** The text ended inside an unclosed string or bracket. Usually while streaming, but a
+   * final render that ends that way is incomplete too. */
   incomplete: boolean;
   /** State values after this render, `{ "$name": value }`. */
   state: { [name: string]: Json };
@@ -70,7 +71,7 @@ export interface SignatureSpec {
 
 export interface ComponentGroup {
   name: string;
-  components: string[];
+  components?: string[];
   notes?: string[];
 }
 
@@ -78,15 +79,16 @@ export type ToolSpec =
   | string
   | { name: string; description?: string; inputSchema?: Json; outputSchema?: Json };
 
-/** OpenUI's library spec. `schema.$defs` drives validation and positional arguments;
- * `components[*].signature` drives the prompt. Unknown keys are kept and ignored. */
+/** OpenUI's library spec. `schema` is required: `schema.$defs` drives validation and
+ * positional arguments. `components[*].signature` is needed only for the prompt.
+ * Unknown keys are kept and ignored. */
 export interface LibrarySpec {
   root?: string;
-  components: { [name: string]: SignatureSpec };
+  components?: { [name: string]: SignatureSpec };
   componentGroups?: ComponentGroup[];
   functions?: { [name: string]: SignatureSpec };
   actions?: { [name: string]: SignatureSpec };
-  schema?: { $defs?: { [name: string]: Json }; [key: string]: Json | undefined };
+  schema: { $defs?: { [name: string]: Json }; [key: string]: Json | undefined };
   [key: string]: unknown;
 }
 
