@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/genui-lang"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+# TurboSpark's workspace floor, so both apps can depend on this.
+rust-version = "1.82"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+# preserve_order: positional arguments map to props by schema key order.
+serde_json = { version = "1", features = ["preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
+# `pattern` validation rule. Linear-time matching: a model-written pattern cannot hang the host.
+regex = "1.13"

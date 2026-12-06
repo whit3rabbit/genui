@@ -1,0 +1,68 @@
+# Rust
+/target
+**/*.rs.bk
+*.pdb
+
+# cargo-fuzz
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
+
+# Profiling and coverage
+*.profraw
+*.profdata
+perf.data*
+flamegraph.svg
+lcov.info
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+.DocumentRevisions-V100
+Icon?
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+*~
+.directory
+.Trash-*
+.nfs*
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+.zed/
+.fleet/
+
+# Xcode (Swift bindings, later)
+xcuserdata/
+DerivedData/
+*.xcuserstate
+.swiftpm/
+.build/
+
+# Local environment and secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Local agent and scratch files
+.claude/settings.local.json
+.syntext/
+scratch/

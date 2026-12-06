@@ -1,0 +1,825 @@
+//! Evaluation (spec sections 2.3, 3, 6.3, 8.4). Pure: functions the library declares are
+//! called through `Host`, and actions are returned as steps, never run here.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeSet, HashMap};
+
+use indexmap::IndexMap;
+use serde_json::{json, Value as Json};
+
+use crate::document::{Document, Kind};
+use crate::error::OpenUIError;
+use crate::library::{Library, Param, Slot};
+use crate::number::js_round;
+use crate::parser::{BinOp, Expr, UnOp, BUILTIN_FUNCTIONS};
+use crate::value::{num_json, Element, Step, Value};
+use crate::StateStore;
+
+/// Evaluation steps per render. A program that needs more renders nothing further and
+/// reports `runtime-error`, instead of hanging the host.
+pub const MAX_STEPS: u64 = 200_000;
+/// Longest array evaluation may build (`@Each`, pluck, literals).
+pub const MAX_ARRAY: usize = 10_000;
+
+/// What the host supplies: implementations of the library's custom functions.
+pub trait Host {
+    fn call_function(&self, name: &str, args: &IndexMap<String, Value>) -> Result<Value, String> {
+        let _ = args;
+        Err(format!("no implementation for @{name}"))
+    }
+}
+
+/// A host with no custom functions.
+pub struct NoHost;
+impl Host for NoHost {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Render,
+    /// State defaults at parse time (section 5.1): library functions, actions and query
+    /// results read as null.
+    Default,
+}
+
+pub struct Evaluator<'a> {
+    doc: &'a Document,
+    lib: &'a Library,
+    state: &'a StateStore,
+    host: &'a dyn Host,
+    mode: Mode,
+    stack: Vec<String>,
+    locals: Vec<(String, Value)>,
+    memo: HashMap<String, Value>,
+    cycles: usize,
+    steps: u64,
+    limit_hit: bool,
+    current: Option<String>,
+    pub unresolved: BTreeSet<String>,
+    pub errors: Vec<OpenUIError>,
+}
+
+impl<'a> Evaluator<'a> {
+    pub fn new(
+        doc: &'a Document,
+        lib: &'a Library,
+        state: &'a StateStore,
+        host: &'a dyn Host,
+        mode: Mode,
+    ) -> Self {
+        Evaluator {
+            doc,
+            lib,
+            state,
+            host,
+            mode,
+            stack: Vec::new(),
+            locals: Vec::new(),
+            memo: HashMap::new(),
+            cycles: 0,
+            steps: 0,
+            limit_hit: false,
+            current: None,
+            unresolved: BTreeSet::new(),
+            errors: Vec::new(),
+        }
+    }
+
+    fn tick(&mut self) -> bool {
+        self.charge(1)
+    }
+
+    /// Spend `n` steps from the render's budget.
+    fn charge(&mut self, n: u64) -> bool {
+        self.steps = self.steps.saturating_add(n);
+        if self.steps <= MAX_STEPS {
+            return true;
+        }
+        if !self.limit_hit {
+            self.limit_hit = true;
+            self.errors.push(OpenUIError::runtime(
+                "runtime-error",
+                self.current.clone(),
+                format!("evaluation stopped after {MAX_STEPS} steps"),
+            ));
+        }
+        false
+    }
+
+    /// Evaluate a statement by name with cycle detection. `resolved` is false for a missing
+    /// statement or one that closes a cycle.
+    pub fn eval_ref(&mut self, name: &str) -> (Value, bool) {
+        if let Some(i) = self.locals.iter().rposition(|(n, _)| n == name) {
+            return (self.copied(|ev| &ev.locals[i].1), true);
+        }
+        let Some(stmt) = self.doc.get(name) else {
+            self.unresolved.insert(name.to_string());
+            return (Value::Null, false);
+        };
+        match stmt.kind {
+            Kind::Query => {
+                if self.mode == Mode::Default {
+                    return (Value::Null, true);
+                }
+                let defaults = match &stmt.expr {
+                    Expr::Query(args) => args.get(2).cloned(),
+                    _ => None,
+                };
+                let v = match defaults {
+                    Some(d) => self.in_statement(name, |ev| ev.val(&d)),
+                    None => Value::Null,
+                };
+                (v, true)
+            }
+            Kind::Mutation => {
+                if self.mode == Mode::Default {
+                    return (Value::Null, true);
+                }
+                let mut m = IndexMap::new();
+                m.insert("status".into(), Value::Str("idle".into()));
+                m.insert("data".into(), Value::Null);
+                m.insert("error".into(), Value::Null);
+                (Value::Object(m), true)
+            }
+            // `$name` statements are read through the state store, never by a bare name.
+            Kind::State => (Value::Null, true),
+            Kind::Value => {
+                if self.stack.iter().any(|n| n == name) {
+                    self.unresolved.insert(name.to_string());
+                    self.cycles += 1;
+                    return (Value::Null, false);
+                }
+                if self.memo.contains_key(name) {
+                    return (self.copied(|ev| &ev.memo[name]), true);
+                }
+                let expr = stmt.expr.clone();
+                let before = self.cycles;
+                let v = self.in_statement(name, |ev| ev.eval(&expr));
+                // A value that met a cycle depends on where it was reached from.
+                if self.cycles == before {
+                    self.memo.insert(name.to_string(), v.clone());
+                }
+                (v, true)
+            }
+        }
+    }
+
+    /// A reused value costs its size: past the budget it reads as null.
+    /// Sized before cloning, so a huge value is never copied.
+    fn copied(&mut self, get: impl Fn(&Self) -> &Value) -> Value {
+        let left = MAX_STEPS.saturating_sub(self.steps);
+        let size = get(self).size_capped(left);
+        if self.charge(size) {
+            get(self).clone()
+        } else {
+            Value::Null
+        }
+    }
+
+    fn in_statement<T>(&mut self, name: &str, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.stack.push(name.to_string());
+        // `@Each` variables are lexical: a referenced statement does not see them.
+        let saved = std::mem::take(&mut self.locals);
+        let prev = self.current.replace(name.to_string());
+        let out = f(self);
+        self.current = prev;
+        self.locals = saved;
+        self.stack.pop();
+        out
+    }
+
+    /// Evaluate in a computed context: `Dropped` reads as null.
+    pub fn val(&mut self, e: &Expr) -> Value {
+        match self.eval(e) {
+            Value::Dropped => Value::Null,
+            v => v,
+        }
+    }
+
+    pub fn eval(&mut self, e: &Expr) -> Value {
+        if !self.tick() {
+            return Value::Null;
+        }
+        match e {
+            Expr::Null => Value::Null,
+            Expr::Bool(b) => Value::Bool(*b),
+            Expr::Num(n) => Value::Num(*n),
+            Expr::Str(s) => Value::Str(s.clone()),
+            Expr::Array(items) => Value::Array(self.array(items)),
+            Expr::Object(entries) => Value::Object(
+                entries
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.val(v)))
+                    .collect(),
+            ),
+            Expr::Ref(n) => self.eval_ref(n).0,
+            Expr::State(n) => self.state.get(n).cloned().unwrap_or(Value::Null),
+            Expr::Assign(_, v) => self.val(v),
+            Expr::Comp(name, args) => self.component(name, args),
+            Expr::Call(name, args) => self.call(name, args),
+            Expr::Actions(args) => {
+                if self.mode == Mode::Default {
+                    return Value::Null;
+                }
+                let mut steps = Vec::new();
+                for a in args {
+                    let v = self.val(a);
+                    collect_steps(v, &mut steps);
+                }
+                Value::Action(steps)
+            }
+            Expr::Query(_) | Expr::Mutation(_) => Value::Dropped,
+            Expr::Member(o, f) => self.val(o).member(f),
+            Expr::Index(o, i) => {
+                let o = self.val(o);
+                let i = self.val(i);
+                o.index(&i)
+            }
+            Expr::Unary(UnOp::Not, x) => Value::Bool(!self.val(x).truthy()),
+            Expr::Unary(UnOp::Neg, x) => Value::Num(-self.val(x).to_number()),
+            Expr::Binary(op, l, r) => self.binary(*op, l, r),
+            Expr::Ternary(c, a, b) => {
+                if self.val(c).truthy() {
+                    self.eval(a)
+                } else {
+                    self.eval(b)
+                }
+            }
+        }
+    }
+
+    /// Unresolved references and dropped values are left out of arrays (sections 2.3, 8.4).
+    fn array(&mut self, items: &[Expr]) -> Vec<Value> {
+        let mut out = Vec::with_capacity(items.len().min(MAX_ARRAY));
+        for item in items {
+            let v = match item {
+                Expr::Ref(n) => match self.eval_ref(n) {
+                    (_, false) => continue,
+                    (v, true) => v,
+                },
+                e => self.eval(e),
+            };
+            if matches!(v, Value::Dropped) {
+                continue;
+            }
+            if out.len() >= MAX_ARRAY {
+                break;
+            }
+            out.push(v);
+        }
+        out
+    }
+
+    fn binary(&mut self, op: BinOp, l: &Expr, r: &Expr) -> Value {
+        match op {
+            BinOp::Or => {
+                let a = self.val(l);
+                return if a.truthy() { a } else { self.val(r) };
+            }
+            BinOp::And => {
+                let a = self.val(l);
+                return if a.truthy() { self.val(r) } else { a };
+            }
+            _ => {}
+        }
+        let a = self.val(l);
+        let b = self.val(r);
+        let num = |n: f64| Value::Num(if n.is_nan() { 0.0 } else { n });
+        match op {
+            BinOp::Add => {
+                if matches!(a, Value::Str(_)) || matches!(b, Value::Str(_)) {
+                    let s = |v: &Value| {
+                        if v.is_nullish() {
+                            String::new()
+                        } else {
+                            v.to_js_string()
+                        }
+                    };
+                    Value::Str(s(&a) + &s(&b))
+                } else {
+                    num(a.to_number() + b.to_number())
+                }
+            }
+            BinOp::Sub => num(a.to_number() - b.to_number()),
+            BinOp::Mul => num(a.to_number() * b.to_number()),
+            BinOp::Div | BinOp::Rem => {
+                let d = b.to_number();
+                if d == 0.0 {
+                    return Value::Num(0.0);
+                }
+                let n = a.to_number();
+                num(if op == BinOp::Div { n / d } else { n % d })
+            }
+            BinOp::Eq => Value::Bool(a.loose_eq(&b)),
+            BinOp::Ne => Value::Bool(!a.loose_eq(&b)),
+            BinOp::Gt => Value::Bool(a.to_number() > b.to_number()),
+            BinOp::Lt => Value::Bool(a.to_number() < b.to_number()),
+            BinOp::Ge => Value::Bool(a.to_number() >= b.to_number()),
+            BinOp::Le => Value::Bool(a.to_number() <= b.to_number()),
+            BinOp::Or | BinOp::And => unreachable!("handled above"),
+        }
+    }
+
+    fn component(&mut self, name: &str, args: &[Expr]) -> Value {
+        let lib = self.lib;
+        let Some(def) = lib.components.get(name) else {
+            return Value::Dropped;
+        };
+        let mut props = IndexMap::new();
+        for (i, p) in def.params.iter().enumerate() {
+            let v = match args.get(i) {
+                None => None,
+                Some(Expr::State(n)) if p.bindable => Some(Value::Binding(n.clone())),
+                Some(e) => match self.eval(e) {
+                    Value::Null | Value::Dropped => None,
+                    v => Some(v),
+                },
+            };
+            let checked = v.and_then(|v| self.check(v, &p.schema));
+            match checked.or_else(|| p.default.as_ref().map(Value::from_json)) {
+                Some(v) => {
+                    props.insert(p.name.clone(), v);
+                }
+                None if p.required => return Value::Dropped,
+                None => {}
+            }
+        }
+        Value::Element(Box::new(Element {
+            type_name: name.to_string(),
+            props,
+        }))
+    }
+
+    /// Recovery for one value against a prop or param schema: `None` when it does not fit.
+    pub fn check(&self, v: Value, schema: &Json) -> Option<Value> {
+        match self.lib.slot(schema) {
+            Slot::Any | Slot::Action => Some(v),
+            Slot::Component => matches!(v, Value::Element(_)).then_some(v),
+            Slot::Typed(s) => self.check_typed(v, s),
+        }
+    }
+
+    fn check_typed(&self, v: Value, s: &Json) -> Option<Value> {
+        if let Some(opts) = s
+            .get("anyOf")
+            .or_else(|| s.get("oneOf"))
+            .and_then(Json::as_array)
+        {
+            return opts.iter().find_map(|o| self.check(v.clone(), o));
+        }
+        // Enum checks wait for the stream to end (section 8.2).
+        if let (Some(choices), true) = (s.get("enum").and_then(Json::as_array), self.doc.final_) {
+            if !choices
+                .iter()
+                .any(|c| Value::from_json(c).loose_eq(&v) && same_kind(c, &v))
+            {
+                return None;
+            }
+        }
+        match s.get("type").and_then(Json::as_str) {
+            Some("string") => matches!(v, Value::Str(_) | Value::Binding(_)).then_some(v),
+            Some("number") | Some("integer") => matches!(v, Value::Num(_)).then_some(v),
+            Some("boolean") => matches!(v, Value::Bool(_)).then_some(v),
+            Some("object") => matches!(v, Value::Object(_)).then_some(v),
+            Some("null") => matches!(v, Value::Null).then_some(v),
+            Some("array") => {
+                let Value::Array(items) = v else { return None };
+                let item_schema = s.get("items");
+                let kept = items
+                    .into_iter()
+                    .filter_map(|it| match (&it, item_schema) {
+                        (Value::Null, _) | (_, None) => Some(it),
+                        (_, Some(is)) => self.check(it, is),
+                    })
+                    .collect();
+                Some(Value::Array(kept))
+            }
+            _ => Some(v),
+        }
+    }
+
+    fn call(&mut self, name: &str, args: &[Expr]) -> Value {
+        if BUILTIN_FUNCTIONS.contains(&name) {
+            return self.builtin(name, args);
+        }
+        if matches!(name, "Set" | "Reset" | "Run" | "ToAssistant" | "OpenUrl") {
+            if self.mode == Mode::Default {
+                return Value::Null;
+            }
+            return Value::Action(self.builtin_action(name, args).into_iter().collect());
+        }
+        let lib = self.lib;
+        if let Some(f) = lib.functions.get(name) {
+            if self.mode == Mode::Default {
+                return Value::Null;
+            }
+            let Some(params) = self.bind_params(&f.params, args) else {
+                return Value::Null;
+            };
+            return match self.host.call_function(name, &params) {
+                Ok(v) => match &f.returns {
+                    Some(r) => self.check(v, r).unwrap_or_else(|| {
+                        self.runtime_error(format!(
+                            "@{name} returned a value that does not match `returns`"
+                        ));
+                        Value::Null
+                    }),
+                    None => v,
+                },
+                Err(e) => {
+                    self.runtime_error(format!("@{name} failed: {e}"));
+                    Value::Null
+                }
+            };
+        }
+        if let Some(a) = lib.actions.get(name) {
+            if self.mode == Mode::Default {
+                return Value::Null;
+            }
+            // Any invalid argument makes a custom action do nothing (section 6.3).
+            let steps = match self.bind_params(&a.params, args) {
+                Some(params) if self.all_valid(&a.params, args) => {
+                    vec![Step::Custom {
+                        name: name.to_string(),
+                        params,
+                    }]
+                }
+                _ => Vec::new(),
+            };
+            return Value::Action(steps);
+        }
+        // `unknown-function` is reported by the static pass.
+        Value::Null
+    }
+
+    /// Map arguments to params by position (section 3.6). `None` when a required argument is
+    /// null or invalid: the call is null.
+    fn bind_params(&mut self, params: &[Param], args: &[Expr]) -> Option<IndexMap<String, Value>> {
+        let mut out = IndexMap::new();
+        for (i, p) in params.iter().enumerate() {
+            let v = args.get(i).map(|e| self.val(e)).filter(|v| !v.is_nullish());
+            let literal = args
+                .get(i)
+                .is_some_and(|e| crate::analyze::is_literal(self.lib, e));
+            let checked = match v {
+                Some(v) => match self.check(v, &p.schema) {
+                    Some(ok) => Some(ok),
+                    None => {
+                        // Literals are reported by the static pass.
+                        if !literal && self.doc.final_ {
+                            self.runtime_error(format!("argument `{}` has the wrong type", p.name));
+                        }
+                        None
+                    }
+                },
+                None => None,
+            };
+            match checked.or_else(|| p.default.as_ref().map(Value::from_json)) {
+                Some(v) => {
+                    out.insert(p.name.clone(), v);
+                }
+                None if p.required => return None,
+                None => {}
+            }
+        }
+        Some(out)
+    }
+
+    fn all_valid(&mut self, params: &[Param], args: &[Expr]) -> bool {
+        params.iter().enumerate().all(|(i, p)| match args.get(i) {
+            None => true,
+            Some(e) => {
+                let v = self.val(e);
+                v.is_nullish() || self.check(v, &p.schema).is_some()
+            }
+        })
+    }
+
+    fn runtime_error(&mut self, message: String) {
+        if self.doc.final_ {
+            let err = OpenUIError::runtime("runtime-error", self.current.clone(), message);
+            if !self.errors.iter().any(|e| e.same(&err)) {
+                self.errors.push(err);
+            }
+        }
+    }
+
+    /// `@Set`, `@Reset` and `@Run` name their targets; invalid ones are skipped.
+    fn builtin_action(&mut self, name: &str, args: &[Expr]) -> Option<Step> {
+        match name {
+            "ToAssistant" => {
+                let message = self.val(args.first()?);
+                let context = args.get(1).map(|c| self.val(c)).filter(|c| !c.is_nullish());
+                Some(Step::ToAssistant { message, context })
+            }
+            "OpenUrl" => Some(Step::OpenUrl {
+                url: self.val(args.first()?),
+            }),
+            "Set" => match args.first()? {
+                Expr::State(t) => Some(Step::Set {
+                    target: t.clone(),
+                    value: args.get(1).cloned().unwrap_or(Expr::Null),
+                    locals: self.locals.clone(),
+                }),
+                _ => None,
+            },
+            "Reset" => {
+                let targets: Vec<String> = args
+                    .iter()
+                    .filter_map(|a| match a {
+                        Expr::State(t) => Some(t.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                (!targets.is_empty()).then_some(Step::Reset { targets })
+            }
+            "Run" => match args.first()? {
+                Expr::Ref(t) => Some(Step::Run { target: t.clone() }),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn builtin(&mut self, name: &str, args: &[Expr]) -> Value {
+        if name == "Each" {
+            return self.each(args);
+        }
+        let vals: Vec<Value> = args.iter().map(|a| self.val(a)).collect();
+        let arg = |i: usize| vals.get(i).cloned().unwrap_or(Value::Null);
+        let nums = |v: &Value| -> Option<Vec<f64>> {
+            match v {
+                Value::Array(a) => Some(a.iter().map(Value::to_number).collect()),
+                _ => None,
+            }
+        };
+        match name {
+            "Count" => Value::Num(match arg(0) {
+                Value::Array(a) => a.len() as f64,
+                _ => 0.0,
+            }),
+            "First" | "Last" => match arg(0) {
+                Value::Array(a) => {
+                    let e = if name == "First" { a.first() } else { a.last() };
+                    e.cloned().unwrap_or(Value::Null)
+                }
+                _ => Value::Null,
+            },
+            "Sum" => Value::Num(nums(&arg(0)).map_or(0.0, |n| n.iter().sum())),
+            "Avg" => Value::Num(match nums(&arg(0)) {
+                Some(n) if !n.is_empty() => n.iter().sum::<f64>() / n.len() as f64,
+                _ => 0.0,
+            }),
+            "Min" | "Max" => Value::Num(match nums(&arg(0)) {
+                Some(n) if !n.is_empty() => {
+                    let f = if name == "Min" { f64::min } else { f64::max };
+                    n.into_iter().reduce(f).unwrap_or(0.0)
+                }
+                _ => 0.0,
+            }),
+            "Filter" => filter(&arg(0), &arg(1), &arg(2), &arg(3), args.len() > 2),
+            "Sort" => sort(arg(0), &arg(1), &arg(2)),
+            "Round" => {
+                let d = arg(1).to_number().clamp(0.0, 100.0) as i32;
+                let p = 10f64.powi(d);
+                map_num(&arg(0), &|x| js_round(x * p) / p)
+            }
+            "Abs" => map_num(&arg(0), &f64::abs),
+            "Floor" => map_num(&arg(0), &f64::floor),
+            "Ceil" => map_num(&arg(0), &f64::ceil),
+            _ => Value::Null,
+        }
+    }
+
+    /// Section 3.5: the template runs once per element with the loop variable bound.
+    fn each(&mut self, args: &[Expr]) -> Value {
+        let (Some(arr), Some(var), Some(template)) = (args.first(), args.get(1), args.get(2))
+        else {
+            return Value::Array(Vec::new());
+        };
+        let Value::Array(items) = self.val(arr) else {
+            return Value::Array(Vec::new());
+        };
+        let var = self.val(var).to_js_string();
+        let mut out = Vec::new();
+        for item in items.into_iter().take(MAX_ARRAY) {
+            self.locals.push((var.clone(), item));
+            let v = self.eval(template);
+            self.locals.pop();
+            if !matches!(v, Value::Dropped) {
+                out.push(v);
+            }
+            if self.limit_hit {
+                break;
+            }
+        }
+        Value::Array(out)
+    }
+
+    /// The canonical summary of Appendix B: the wire format hosts render from.
+    pub fn summarize(&mut self, v: &Value) -> Json {
+        match v {
+            Value::Null | Value::Dropped => Json::Null,
+            Value::Bool(b) => Json::Bool(*b),
+            Value::Num(n) => num_json(*n),
+            Value::Str(s) => Json::String(s.clone()),
+            Value::Array(a) => Json::Array(a.iter().map(|x| self.summarize(x)).collect()),
+            Value::Object(m) => Json::Object(
+                m.iter()
+                    .map(|(k, x)| (k.clone(), self.summarize(x)))
+                    .collect(),
+            ),
+            Value::Binding(n) => json!({ "$binding": n }),
+            Value::Element(e) => {
+                let mut props = serde_json::Map::new();
+                for (k, x) in &e.props {
+                    let s = self.summarize(x);
+                    if !s.is_null() {
+                        props.insert(k.clone(), s);
+                    }
+                }
+                obj([
+                    ("type", Json::String(e.type_name.clone())),
+                    ("props", Json::Object(props)),
+                ])
+            }
+            Value::Action(steps) => {
+                let actions: Vec<Json> = steps.iter().map(|s| self.summarize_step(s)).collect();
+                obj([("actions", Json::Array(actions))])
+            }
+        }
+    }
+
+    fn summarize_step(&mut self, s: &Step) -> Json {
+        match s {
+            Step::ToAssistant { message, context } => {
+                let mut args = vec![self.summarize(message)];
+                if let Some(c) = context {
+                    args.push(self.summarize(c));
+                }
+                step_json("ToAssistant", args)
+            }
+            Step::OpenUrl { url } => {
+                let u = self.summarize(url);
+                step_json("OpenUrl", vec![u])
+            }
+            Step::Set {
+                target,
+                value,
+                locals,
+            } => {
+                let v = self.set_value(value, locals);
+                let v = self.summarize(&v);
+                step_json("Set", vec![Json::String(target.clone()), v])
+            }
+            Step::Reset { targets } => {
+                step_json("Reset", targets.iter().cloned().map(Json::String).collect())
+            }
+            Step::Run { target } => step_json("Run", vec![Json::String(target.clone())]),
+            Step::Custom { name, params } => {
+                let order: Vec<String> = self
+                    .lib
+                    .actions
+                    .get(name)
+                    .map(|a| a.params.iter().map(|p| p.name.clone()).collect())
+                    .unwrap_or_else(|| params.keys().cloned().collect());
+                let args: Vec<Json> = order
+                    .iter()
+                    .map(|k| params.get(k).map_or(Json::Null, |v| self.summarize(v)))
+                    .collect();
+                step_json(name, args)
+            }
+        }
+    }
+
+    /// The value a `@Set` writes, evaluated now with its captured loop variables.
+    pub fn set_value(&mut self, value: &Expr, locals: &[(String, Value)]) -> Value {
+        let saved = std::mem::replace(&mut self.locals, locals.to_vec());
+        let v = self.val(value);
+        self.locals = saved;
+        v
+    }
+}
+
+/// Builds summary objects directly: `json!` with an expression argument serializes it again,
+/// which is quadratic in tree depth.
+fn obj<const N: usize>(pairs: [(&str, Json); N]) -> Json {
+    Json::Object(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+fn step_json(action: &str, args: Vec<Json>) -> Json {
+    obj([
+        ("action", Json::String(action.to_string())),
+        ("args", Json::Array(args)),
+    ])
+}
+
+fn collect_steps(v: Value, out: &mut Vec<Step>) {
+    match v {
+        Value::Action(s) => out.extend(s),
+        Value::Array(items) => items.into_iter().for_each(|i| collect_steps(i, out)),
+        _ => {}
+    }
+}
+
+fn same_kind(c: &Json, v: &Value) -> bool {
+    matches!(
+        (c, v),
+        (Json::String(_), Value::Str(_))
+            | (Json::Number(_), Value::Num(_))
+            | (Json::Bool(_), Value::Bool(_))
+            | (Json::Null, Value::Null)
+    )
+}
+
+fn map_num(v: &Value, f: &dyn Fn(f64) -> f64) -> Value {
+    match v {
+        Value::Array(a) => Value::Array(a.iter().map(|x| map_num(x, f)).collect()),
+        x => {
+            let n = f(x.to_number());
+            Value::Num(if n.is_nan() { 0.0 } else { n })
+        }
+    }
+}
+
+fn filter(arr: &Value, field: &Value, op: &Value, value: &Value, has_op: bool) -> Value {
+    let Value::Array(items) = arr else {
+        return Value::Array(Vec::new());
+    };
+    let field = if field.is_nullish() {
+        String::new()
+    } else {
+        field.to_js_string()
+    };
+    let op = if has_op && !op.is_nullish() {
+        op.to_js_string()
+    } else {
+        "==".into()
+    };
+    let keep = |e: &Value| {
+        let x = e.path(&field);
+        match op.as_str() {
+            "==" => x.loose_eq(value),
+            "!=" => !x.loose_eq(value),
+            ">" => x.to_number() > value.to_number(),
+            "<" => x.to_number() < value.to_number(),
+            ">=" => x.to_number() >= value.to_number(),
+            "<=" => x.to_number() <= value.to_number(),
+            "contains" => {
+                let hay = if x.is_nullish() {
+                    String::new()
+                } else {
+                    x.to_js_string()
+                };
+                hay.contains(&value.to_js_string())
+            }
+            _ => false,
+        }
+    };
+    Value::Array(items.iter().filter(|e| keep(e)).cloned().collect())
+}
+
+fn sort(arr: Value, field: &Value, dir: &Value) -> Value {
+    let Value::Array(mut items) = arr else {
+        return arr;
+    };
+    let field = if field.is_nullish() {
+        String::new()
+    } else {
+        field.to_js_string()
+    };
+    let desc = matches!(dir, Value::Str(s) if s == "desc");
+    items.sort_by(|a, b| {
+        let o = compare_sort_keys(&a.path(&field), &b.path(&field));
+        if desc {
+            o.reverse()
+        } else {
+            o
+        }
+    });
+    Value::Array(items)
+}
+
+fn numeric_key(v: &Value) -> Option<f64> {
+    match v {
+        Value::Num(n) => Some(*n),
+        Value::Str(s) if !s.trim().is_empty() => {
+            let n = crate::number::string_to_number(s);
+            (!n.is_nan()).then_some(n)
+        }
+        _ => None,
+    }
+}
+
+fn compare_sort_keys(a: &Value, b: &Value) -> Ordering {
+    if let (Some(x), Some(y)) = (numeric_key(a), numeric_key(b)) {
+        return x.partial_cmp(&y).unwrap_or(Ordering::Equal);
+    }
+    let s = |v: &Value| {
+        if v.is_nullish() {
+            String::new()
+        } else {
+            v.to_js_string()
+        }
+    };
+    crate::collate::compare(&s(a), &s(b))
+}

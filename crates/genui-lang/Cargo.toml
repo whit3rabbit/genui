@@ -1,0 +1,13 @@
+[package]
+name = "genui-lang"
+description = "OpenUI Lang 1.0 parser, validator and evaluator. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+indexmap.workspace = true
+regex.workspace = true

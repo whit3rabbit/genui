@@ -1,0 +1,121 @@
+//! OpenUI Lang 1.0 for Rust: parse a model's reply, check it against a component library,
+//! evaluate it, and hand the host a summary tree to draw.
+//!
+//! The crate does no I/O, starts no threads, and never runs an action: actions come back as
+//! steps for the host to run (or refuse). Every input is bounded (`MAX_SOURCE_BYTES`,
+//! `MAX_STATEMENTS`, `parser::MAX_DEPTH`, `eval::MAX_STEPS`, `eval::MAX_ARRAY`).
+//!
+//! ```
+//! use genui_lang::{Library, Stream, NoHost};
+//! let lib = Library::from_json(r#"{"root":"Card","schema":{"$defs":{"Card":{"properties":{"title":{"type":"string"}},"required":["title"]}}}}"#).unwrap();
+//! let mut s = Stream::new();
+//! s.push("root = Card(\"Hel");
+//! let partial = s.render(&lib, &NoHost);
+//! assert_eq!(partial.root["props"]["title"], "Hel");
+//! let done = s.finish(&lib, &NoHost);
+//! assert!(done.errors.is_empty());
+//! ```
+
+mod analyze;
+mod collate;
+pub mod document;
+pub mod error;
+pub mod eval;
+pub mod lexer;
+pub mod library;
+mod merge;
+pub mod number;
+pub mod parser;
+mod prepare;
+pub mod rules;
+mod serialize;
+pub mod value;
+
+pub use document::{Document, Kind, Rendered, Statement, MAX_SOURCE_BYTES, MAX_STATEMENTS};
+pub use error::OpenUIError;
+pub use eval::{Host, NoHost};
+pub use library::{Library, LibraryError};
+pub use merge::merge;
+pub use prepare::prepare;
+pub use rules::{validate, Validation};
+pub use serialize::serialize;
+pub use value::{Element, Step, Value};
+
+/// The state store: `$name` to value, scoped to one rendered program (section 5.1).
+pub type StateStore = indexmap::IndexMap<String, Value>;
+
+/// Parse and render in one call, with state defaults.
+pub fn render(text: &str, lib: &Library, final_: bool, host: &dyn Host) -> (Rendered, StateStore) {
+    let doc = Document::parse(text, lib, final_);
+    let state = doc.initial_state(lib, host);
+    (doc.render(lib, &state, host), state)
+}
+
+/// A streamed reply (section 4). Each render re-parses the whole buffer, so the result at the
+/// end equals a batch parse by construction. State the user produced survives re-parses.
+#[derive(Debug, Default)]
+pub struct Stream {
+    buf: String,
+    state: StateStore,
+    /// Names the host wrote through `set_state`: user input that defaults never overwrite.
+    user: std::collections::BTreeSet<String>,
+    ended: bool,
+}
+
+impl Stream {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Append a chunk. Chunks after `finish` start a new stream (section 4, rule 7).
+    pub fn push(&mut self, chunk: &str) {
+        if self.ended {
+            self.buf.clear();
+            self.state.clear();
+            self.user.clear();
+            self.ended = false;
+        }
+        self.buf.push_str(chunk);
+    }
+
+    pub fn text(&self) -> &str {
+        &self.buf
+    }
+
+    /// Render the text so far.
+    pub fn render(&mut self, lib: &Library, host: &dyn Host) -> Rendered {
+        self.render_with(lib, host, false)
+    }
+
+    /// The host ended the stream: finalize the pending tail and render.
+    pub fn finish(&mut self, lib: &Library, host: &dyn Host) -> Rendered {
+        let r = self.render_with(lib, host, true);
+        self.ended = true;
+        r
+    }
+
+    /// The current state store. Hosts write user input here (`set_state`).
+    pub fn state(&self) -> &StateStore {
+        &self.state
+    }
+
+    pub fn set_state(&mut self, name: &str, v: Value) {
+        self.user.insert(name.to_string());
+        self.state.insert(name.to_string(), v);
+    }
+
+    fn render_with(&mut self, lib: &Library, host: &dyn Host, final_: bool) -> Rendered {
+        let doc = Document::parse(&self.buf, lib, final_);
+        // Defaults from a truncated statement are replaced when the full one arrives, so
+        // only values the user set are carried over. Until then they all come from defaults.
+        let mut state = doc.initial_state(lib, host);
+        for k in &self.user {
+            if let Some(v) = self.state.get(k) {
+                state.insert(k.clone(), v.clone());
+            }
+        }
+        let r = doc.render(lib, &state, host);
+        self.state = state;
+        r
+    }
+}
