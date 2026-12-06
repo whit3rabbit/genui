@@ -1,0 +1,65 @@
+name: CI
+
+# Runs locally with act (README, "CI"); GitHub runs the same file once the repo has a remote.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      # Action commits pinned to the same revisions Joan's CI uses.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      # Needs no compile, so it fails before the long steps.
+      - name: Formatting
+        run: cargo fmt --check
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      # Includes genui-ffi's C test, which compiles a C program with the runner's `cc`.
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Random inputs, longer pass
+        env:
+          GENUI_RANDOM_CASES: "100000"
+        run: cargo test --locked --release -p genui-lang --test random
+
+  msrv:
+    # rust-version is 1.82 (TurboSpark's floor). The committed lock resolves indexmap 2.14,
+    # which needs 1.85, so this job pins an older indexmap in its own copy of the lock:
+    # it checks genui's code against 1.82, not the lock.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.82"
+
+      - name: Pin indexmap for 1.82
+        run: cargo update -p indexmap --precise 2.7.1
+
+      - name: Tests on 1.82
+        run: cargo test

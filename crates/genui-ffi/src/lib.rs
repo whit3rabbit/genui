@@ -165,7 +165,7 @@ pub unsafe extern "C" fn genui_last_error(buf: *mut c_char, cap: usize) -> usize
         let bytes = message.as_bytes();
         if !buf.is_null() && cap > 0 {
             let n = bytes.len().min(cap - 1);
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf as *mut u8, n);
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), n);
             *buf.add(n) = 0;
         }
         bytes.len()

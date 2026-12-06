@@ -88,7 +88,21 @@ cargo fmt --check
 GENUI_RANDOM_CASES=500000 cargo test --release --test random
 ```
 
-The C test (`genui-ffi/tests/c_smoke.rs`) needs a C compiler (`cc` or `$CC`). MSRV is 1.82 for genui's own code; the current lock resolves `indexmap` 2.14, which needs 1.85.
+The C test (`genui-ffi/tests/c_smoke.rs`) needs a C compiler (`cc` or `$CC`). MSRV is 1.82 for genui's own code; the current lock resolves `indexmap` 2.14, which needs 1.85, so the MSRV job pins `indexmap` 2.7.1 before testing.
+
+### CI
+
+`.github/workflows/ci.yml` runs on Linux: fmt, clippy, tests and 100,000 random cases on stable, and the tests on 1.82. It runs locally with [`act`](https://github.com/nektos/act) and Docker (here a Colima profile); `linux/arm64` is for Apple Silicon:
+
+```bash
+export DOCKER_HOST="unix://$HOME/.colima/act/docker.sock"
+act workflow_dispatch -W .github/workflows/ci.yml \
+  -P ubuntu-22.04=catthehacker/ubuntu:act-22.04 \
+  --container-architecture linux/arm64 --container-daemon-socket - --no-cache-server \
+  --secret-file /dev/null --env-file /dev/null --var-file /dev/null --input-file /dev/null
+```
+
+Only Linux arm64 under `act` has run so far. macOS is covered by local runs; Windows and x86_64 have not run.
 
 ## Not done
 

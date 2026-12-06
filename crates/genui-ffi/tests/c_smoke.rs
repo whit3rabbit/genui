@@ -6,31 +6,47 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn static_lib() -> PathBuf {
-    // target/<profile>/deps/c_smoke-<hash> -> target/<profile>/libgenui_ffi.a
-    let exe = std::env::current_exe().unwrap();
-    let profile_dir = exe.parent().and_then(Path::parent).unwrap();
+/// Builds the static library and returns the path cargo reports for it. Cargo's output
+/// layout changed (newer releases put test binaries under `build/<pkg>/<hash>/out`), so
+/// the path is read from cargo's artifact messages, never derived from this executable.
+fn build_static_lib() -> PathBuf {
     let name = if cfg!(windows) {
         "genui_ffi.lib"
     } else {
         "libgenui_ffi.a"
     };
-    profile_dir.join(name)
+    let mut build = Command::new(env!("CARGO"));
+    build.args([
+        "build",
+        "--quiet",
+        "-p",
+        "genui-ffi",
+        "--lib",
+        "--message-format=json-render-diagnostics",
+    ]);
+    if !cfg!(debug_assertions) {
+        build.arg("--release");
+    }
+    let out = build.output().unwrap();
+    assert!(
+        out.status.success(),
+        "cargo build of the static library failed"
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact")
+        .flat_map(|m| m["filenames"].as_array().cloned().unwrap_or_default())
+        .filter_map(|f| f.as_str().map(PathBuf::from))
+        .find(|f| f.file_name().is_some_and(|n| n == name))
+        .unwrap_or_else(|| panic!("cargo reported no {name}"))
 }
 
 #[test]
 fn c_program_links_and_runs() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut build = Command::new(env!("CARGO"));
-    build.args(["build", "--quiet", "-p", "genui-ffi", "--lib"]);
-    if !cfg!(debug_assertions) {
-        build.arg("--release");
-    }
-    assert!(
-        build.status().unwrap().success(),
-        "cargo build of the static library failed"
-    );
-    let lib = static_lib();
+    let lib = build_static_lib();
     assert!(lib.exists(), "{} not built", lib.display());
     let out_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let exe = out_dir.join("genui_smoke");
