@@ -9,7 +9,6 @@ edition = "2021"
 rust-version = "1.82"
 license = "MIT"
 repository = "https://github.com/whit3rabbit/genui"
-readme = "README.md"
 
 [workspace.dependencies]
 # `version` is what crates.io records; `path` is what a checkout builds against.
@@ -20,3 +19,13 @@ serde_json = { version = "1", features = ["preserve_order"] }
 indexmap = { version = "2", features = ["serde"] }
 # `pattern` validation rule. Linear-time matching: a model-written pattern cannot hang the host.
 regex = "1.13"
+
+# The WebAssembly module for bindings/typescript: small, one codegen unit, no symbols.
+# Used only by bindings/typescript/build-wasm.sh; crates.io users never see it.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

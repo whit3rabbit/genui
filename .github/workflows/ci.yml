@@ -65,3 +65,54 @@ jobs:
 
       - name: Tests on 1.82
         run: cargo test
+
+  typescript:
+    # genui-ffi built for wasm32, driven by bindings/typescript from Node.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      # src/wasm.rs compiles only for wasm, so the test job's clippy never sees it.
+      - name: Clippy (wasm32)
+        run: cargo clippy --locked -p genui-ffi --lib --target wasm32-unknown-unknown -- -D warnings
+
+      # Node runs the .ts files directly (type stripping), which needs 22.18 or later.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Tests (builds the wasm module first)
+        working-directory: bindings/typescript
+        run: npm test
+
+      # The package has no dependencies; the compiler is fetched at a pinned version.
+      - name: Type check
+        working-directory: bindings/typescript
+        run: npx --yes --package typescript@5.8.3 tsc -p .
+
+  swift:
+    # The xcframework is Apple-only, so this job needs a macOS runner (act cannot run it).
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build the xcframework, then Swift tests
+        working-directory: bindings/swift
+        run: ./build-xcframework.sh && swift test

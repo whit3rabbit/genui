@@ -1,0 +1,18 @@
+{
+  // Type-checks src/ only. Node runs the .ts files directly (type stripping), so the
+  // syntax must be erasable: no enums, namespaces or parameter properties.
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["es2022", "dom", "esnext.disposable"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true
+  },
+  "include": ["src"]
+}

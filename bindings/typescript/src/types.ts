@@ -1,0 +1,131 @@
+// The JSON shapes genui returns and accepts. The same shapes come back from the C ABI, the
+// WebAssembly module (index.ts), and a Tauri command that serializes genui-lang's
+// `Rendered` the way genui-ffi does, so a Tauri app can use these types without the wasm.
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+
+/** A component in the summary tree. Props that are null or absent are left out. */
+export interface ComponentNode {
+  type: string;
+  props: { [prop: string]: Json };
+}
+
+/** One step of an action. Names drop the `@`: ToAssistant, OpenUrl, Set, Reset, Run, or a
+ * custom action's name. genui never runs a step: the host decides what it does. */
+export interface ActionStep {
+  action: string;
+  args: Json[];
+}
+
+/** A prop that holds an action: `{ actions: [...] }`. */
+export interface ActionValue {
+  actions: ActionStep[];
+}
+
+/** A prop bound to state, such as an Input's value: `{ $binding: "$name" }`. */
+export interface Binding {
+  $binding: string;
+}
+
+/** An entry of `errors` (OpenUI Lang 1.0, section 8.3). `message` and `hint` are text for
+ * the model; match on `code`. */
+export interface LangError {
+  source: "parser" | "runtime";
+  code: string;
+  statementId?: string;
+  component?: string;
+  path?: string;
+  message: string;
+  hint?: string;
+  /** `warning` for an error the page still renders through. */
+  severity?: "warning";
+}
+
+/** One render of a reply. */
+export interface RenderResult {
+  /** The summary tree to draw, or null when nothing renders yet. */
+  root: Json;
+  errors: LangError[];
+  /** Names referenced but never defined. */
+  unresolved: string[];
+  /** Statements the entry never reaches. */
+  orphans: string[];
+  /** The last statement is still open (only while streaming). */
+  incomplete: boolean;
+  /** State values after this render, `{ "$name": value }`. */
+  state: { [name: string]: Json };
+}
+
+/** `unchecked` means the pattern could mean something different from JavaScript's reading
+ * of it. Never treat it as valid. */
+export type ValidationResult =
+  | { result: "valid" }
+  | { result: "invalid"; rule: string }
+  | { result: "unchecked"; rule: string };
+
+export interface SignatureSpec {
+  signature: string;
+  description?: string;
+}
+
+export interface ComponentGroup {
+  name: string;
+  components: string[];
+  notes?: string[];
+}
+
+export type ToolSpec =
+  | string
+  | { name: string; description?: string; inputSchema?: Json; outputSchema?: Json };
+
+/** OpenUI's library spec. `schema.$defs` drives validation and positional arguments;
+ * `components[*].signature` drives the prompt. Unknown keys are kept and ignored. */
+export interface LibrarySpec {
+  root?: string;
+  components: { [name: string]: SignatureSpec };
+  componentGroups?: ComponentGroup[];
+  functions?: { [name: string]: SignatureSpec };
+  actions?: { [name: string]: SignatureSpec };
+  schema?: { $defs?: { [name: string]: Json }; [key: string]: Json | undefined };
+  [key: string]: unknown;
+}
+
+/** Options for the system prompt (OpenUI lang-core's `PromptOptions`). */
+export interface PromptOptions {
+  tools?: ToolSpec[];
+  toolCalls?: boolean;
+  bindings?: boolean;
+  builtinFunctions?: boolean;
+  editMode?: boolean;
+  inlineMode?: boolean;
+  preamble?: string;
+  examples?: string[];
+  toolExamples?: string[];
+  additionalRules?: string[];
+}
+
+// Guards for walking `root`. The summary format has no type tag, so these go by shape: a
+// plain data object with exactly these keys would match too. Check the library's schema
+// for the prop when that matters.
+
+export function isComponent(v: Json): v is { type: string; props: { [prop: string]: Json } } {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    !Array.isArray(v) &&
+    typeof v.type === "string" &&
+    typeof v.props === "object" &&
+    v.props !== null &&
+    !Array.isArray(v.props)
+  );
+}
+
+export function isAction(v: Json): v is { actions: Json[] } {
+  return typeof v === "object" && v !== null && !Array.isArray(v) && Array.isArray(v.actions);
+}
+
+export function isBinding(v: Json): v is { $binding: string } {
+  return (
+    typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.$binding === "string"
+  );
+}

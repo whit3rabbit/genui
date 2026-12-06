@@ -24,6 +24,10 @@ use genui_lang::{
 };
 use serde_json::Value as Json;
 
+// `genui_alloc` / `genui_dealloc`: buffers for a JavaScript host (bindings/typescript).
+#[cfg(target_family = "wasm")]
+mod wasm;
+
 /// Must equal `GENUI_ABI_VERSION` in `include/genui.h` (checked by a test).
 pub const ABI_VERSION: u32 = 1;
 

@@ -1,0 +1,4 @@
+GenuiFFI.xcframework/
+.build/
+.swiftpm/
+Package.resolved
