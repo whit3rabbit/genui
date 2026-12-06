@@ -9,19 +9,19 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeSc
 3. **Streaming equals parsing.** A stream re-parses the whole buffer on each render, so the finished result is exactly a batch render. Do not add incremental state that could make them differ.
 4. **`unchecked` is never valid.** When a regex pattern's meaning could differ between ECMAScript and Rust's `regex`, the answer is `Validation::Unchecked`. Every binding keeps that as its own case.
 5. **The WebAssembly module imports nothing.** A test fails on any import. Do not add a dependency that pulls in `wasm-bindgen`, `getrandom` or a clock.
-6. **The JSON is the wire format.** The C ABI, the Swift types and the TypeScript types all describe the same JSON (`Rendered` plus `state`). Change one and you change all three, plus the README's JSON section.
+6. **The JSON is the wire format.** The C ABI, the Swift types and the TypeScript types all describe the same JSON (`Rendered` plus `state`). Change one and you change all three, plus the README's JSON section and `docs/API.md` (with its JSON Schemas in `docs/schema/`).
 7. **Dependencies:** `genui-lang` has `serde`, `serde_json` (`preserve_order`: positional arguments map by schema key order), `indexmap` and `regex`. The bindings have none (no `wasm-bindgen`, no npm packages, no Swift packages). Ask the owner before adding any.
 
 ## 2. Layout
 
 | Path | What |
 | --- | --- |
-| `crates/genui-lang/src/` | `lexer`, `parser`, `prepare` (fences, comments), `document` (statements, entry, `Rendered`), `analyze` (validation against the library), `eval` (evaluator, budget, summary JSON), `library`, `rules` (validation rules, the regex translation), `prompt` (system prompt, port of lang-core's `prompt.ts`), `merge`, `serialize` |
+| `crates/genui-lang/src/` | `lexer`, `parser`, `prepare` (fences, comments), `document` (statements, entry, `Rendered`), `analyze` (validation against the library), `eval` (evaluator, budget, summary JSON), `library`, `rules` (validation rules, the regex translation), `prompt` (system prompt, port of lang-core's `prompt.ts`), `merge`, `serialize`, `value` (runtime values, `size_capped`, `string_cost`), `number` (ECMA-262 number conversions), `collate` (`@Sort`'s `localeCompare` approximation), `error` (the section 8.3 error object) |
 | `crates/genui-lang/tests/` | `conformance.rs` (OpenUI fixtures), `prompt.rs`, `limits.rs`, `random.rs` (seeded random inputs; env `GENUI_RANDOM_CASES`, `GENUI_RANDOM_TRACE`, `GENUI_RANDOM_ONLY`) |
-| `crates/genui-lang/tests/fixtures/` | Vendored from thesysdev/openui at commit `5d0d1f51`, MIT (`NOTICE.md`). Do not edit; re-vendor. |
+| `crates/genui-lang/tests/fixtures/` | Vendored from thesysdev/openui at commit `5d0d1f51`, MIT (`NOTICE.md`). Do not edit; re-vendor (docs/TESTING.md section 9). |
 | `crates/genui-ffi/src/lib.rs` | The C ABI. Every entry point runs inside `guard` (`catch_unwind`, thread-local last error) |
 | `crates/genui-ffi/src/wasm.rs` | `genui_alloc` and `genui_dealloc`, wasm builds only. Kept out of `lib.rs` because `tests/abi.rs` matches `lib.rs` exports against the header |
-| `crates/genui-ffi/include/genui.h` | Hand-written header and contract. `tests/abi.rs` checks that exports equal declarations, and the version and codes; `tests/c_smoke.rs` compiles `tests/c/smoke.c` against it with `-Werror` |
+| `crates/genui-ffi/include/genui.h` | Hand-written header and contract. `tests/abi.rs` checks that exports equal declarations, and the version and codes; `tests/c_smoke.rs` compiles `tests/c/smoke.c` against it with `-Werror`; `tests/surface.rs` calls every entry point through the C symbols |
 | `bindings/typescript/` | `src/index.ts` (loader and wrapper), `src/types.ts` (JSON types), `build-wasm.sh`, `test/genui.test.ts` |
 | `bindings/swift/` | `Package.swift` (binary target `CGenui`), `build-xcframework.sh`, `Sources/Genui/{Genui,Types}.swift`, `Tests/GenuiTests` (Swift Testing) |
 | `.github/workflows/` | `ci.yml` (jobs `test`, `msrv`, `typescript` on Linux; `swift` on macOS; callable by `publish.yml`), `publish.yml` (crates.io on `v*` tags from `main`; the `CARGO_REGISTRY_TOKEN` secret if set, else trusted publishing) |
@@ -35,11 +35,19 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked -p genui-ffi --lib --target wasm32-unknown-unknown -- -D warnings
 cargo test --locked
-(cd bindings/typescript && npm test && npm run typecheck)
-(cd bindings/swift && ./build-xcframework.sh && swift test)
+(cd bindings/typescript && npm test && npx --yes --package typescript@5.8.3 tsc -p .)
+(cd bindings/swift && ./build-xcframework.sh && swift test --scratch-path "${TMPDIR:-/tmp}/genui-swift")
+```
+
+`npm run typecheck` needs a `tsc` on the path (the package installs none); the `npx` line is what CI runs. After touching `eval.rs`, `value.rs` or a limit, also run CI's release random pass:
+
+```bash
+GENUI_RANDOM_CASES=100000 cargo test --locked --release -p genui-lang --test random
 ```
 
 The Linux CI jobs also run under `act`; the commands are in the README's CI section. Run each job with `-j <job>`: the `swift` job needs macOS and cannot run there.
+
+Docs quote each other. `docs/TESTING.md` section 10 points at the README's CI section, and the README's Publishing section describes `publish.yml` step by step: change a workflow and update both.
 
 ## 4. Changing the C ABI
 
@@ -48,7 +56,7 @@ To add a function, change all of these in the same commit:
 2. Its declaration and comment in `genui.h`. `tests/abi.rs` fails until both exist.
 3. The `Exports` interface and a method in `bindings/typescript/src/index.ts`, and a test.
 4. A method in `bindings/swift/Sources/Genui/Genui.swift`, and a test.
-5. The README's function list, if any.
+5. The C ABI table in `docs/API.md` section 6 and the export table in `docs/WASM.md`.
 
 Bump `ABI_VERSION`, `GENUI_ABI_VERSION`, and `ABI_VERSION` in `index.ts` when a meaning or a JSON shape changes. A new function alone does not bump it.
 
