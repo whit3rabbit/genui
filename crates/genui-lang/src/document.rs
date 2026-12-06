@@ -87,6 +87,14 @@ impl Document {
                 // Nested past parser::MAX_DEPTH: dropped, and said so (a syntax error is
                 // dropped silently, as before).
                 Err(Some(name)) => {
+                    // Like other parser errors, held back while the statement still streams,
+                    // and not reported when a completed statement of that name stays.
+                    let kept_instead = !raw.completed
+                        && raw.needed_closing
+                        && doc.stmts.get(&name).is_some_and(|s| s.completed);
+                    if (!raw.completed && !final_) || kept_instead {
+                        continue;
+                    }
                     doc.errors.push(OpenUIError::parser(
                         "limit-exceeded",
                         Some(name),
@@ -164,11 +172,12 @@ impl Document {
         self.initial_state_report(lib, host).0
     }
 
-    /// As [`Document::initial_state`], plus the error when the defaults ran out of budget.
+    /// As [`Document::initial_state`], plus the limit errors met while evaluating defaults.
     /// All defaults share one `eval::MAX_STEPS` budget (separate from the render's), so a
-    /// program cannot multiply its work by declaring many expensive defaults. Defaults past
-    /// the budget are null. Other errors met while evaluating defaults are not reported: the
-    /// render reports them where the value is used.
+    /// program cannot multiply its work by declaring many expensive defaults; defaults past
+    /// it are null. A default cut by a size or depth limit is stored as cut, and the render
+    /// only reads the stored value, so those errors are reported here, naming the default.
+    /// Other errors in defaults are not reported.
     pub fn initial_state_report(
         &self,
         lib: &Library,
@@ -176,22 +185,26 @@ impl Document {
     ) -> (StateStore, Vec<OpenUIError>) {
         let mut store = StateStore::new();
         let mut spent = 0;
-        let mut errors = Vec::new();
+        let mut errors: Vec<OpenUIError> = Vec::new();
         for s in self.stmts.values().filter(|s| s.kind == Kind::State) {
             let v = {
                 let mut ev =
                     Evaluator::new(self, lib, &store, host, Mode::Default).with_steps_spent(spent);
                 let v = ev.val(&s.expr);
                 spent = ev.steps_spent();
-                if ev.limit_hit() && errors.is_empty() {
-                    errors.push(OpenUIError::runtime(
-                        "runtime-error",
-                        Some(s.name.clone()),
-                        format!(
+                for e in ev.limit_errors() {
+                    let mut e = e.clone();
+                    if e.message.starts_with("evaluation stopped after") {
+                        e.message = format!(
                             "state defaults stopped after {} steps; later defaults are null",
                             crate::eval::MAX_STEPS
-                        ),
-                    ));
+                        );
+                    }
+                    e.statement_id = Some(s.name.clone());
+                    // Once the budget is gone every later default stops too: report once.
+                    if !errors.iter().any(|x| x.message == e.message) {
+                        errors.push(e);
+                    }
                 }
                 v
             };
@@ -206,7 +219,8 @@ impl Document {
     }
 
     /// Like `initial_state`, keeping every value of `previous` (section 5.1: parsing again
-    /// never overwrites a value the user produced and never deletes a key).
+    /// never overwrites a value the user produced and never deletes a key). Drops the limit
+    /// errors of defaults; use [`Document::initial_state_report`] to show them.
     pub fn state_over(&self, lib: &Library, host: &dyn Host, previous: &StateStore) -> StateStore {
         let mut store = self.initial_state(lib, host);
         for (k, v) in previous {

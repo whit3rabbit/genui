@@ -77,7 +77,7 @@ Ownership rules hold everywhere:
 ### Core (`crates/genui-lang`)
 
 - **A new `Evaluator` is a fresh 200,000-step budget and an empty memo.** Many defaults once multiplied the work this way (200 ran 2 million steps). Where one evaluator per statement is needed, carry the spend along with `with_steps_spent` and `steps_spent`, as `Document::initial_state_report` does.
-- **Anything that grows a value must charge for the growth.** String `+` once cost one step whatever the length, and a 341-byte reply rendered 16 MiB. Charge `string_cost` for new string bytes, and `size_capped` for any value that enters from outside the evaluator (a host function's result).
+- **Anything that grows a value must charge for the growth.** String `+` once cost one step whatever the length, and a 341-byte reply rendered 16 MiB. Charge `string_cost` for new string bytes, and `size_capped` for any value that enters from outside the evaluator (a host function's result, a `$state` read) or is kept for later (the loop variables in a `@Set` step). The first version of this fix missed the last two: a 20 KB reply then rendered 655 MB through `$state`, and a `@Set` in a nested `@Each` held 2 GB.
 - **A size limit must not set `limit_hit`.** `limit_hit` stops every later `@Each`, so cutting one long array would empty the rest of the page. `Evaluator::size_limit` reports once per kind and carries on.
 - **A redefined statement keeps its first position** (`IndexMap::insert`, `document.rs`): last definition wins in value, not in order. `MAX_STATEMENTS` counts distinct names.
 - **`analyze::Checker::check` mirrors `Evaluator::check`.** A schema rule changed in one must change in the other.

@@ -11,7 +11,7 @@ Times were measured on 2026-12-06 on an Apple M4 Max (14 cores), macOS, cargo an
 | `genui-lang` unit tests (27, in `src/`) | Lexer, parser depth limit, fence and comment handling, JS number formatting, collation, the ECMAScript regex translation | `cargo test --locked -p genui-lang --lib` | under 0.1 s | Rust |
 | `tests/conformance.rs` (4) | OpenUI 1.0 level 1 fixtures, streaming equals parsing, every prefix renders | `cargo test --locked -p genui-lang --test conformance` | 0.3 s | Rust |
 | `tests/prompt.rs` (9) | System prompt byte-identical to lang-core | `cargo test --locked -p genui-lang --test prompt` | under 0.1 s | Rust |
-| `tests/limits.rs` (10) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
+| `tests/limits.rs` (15) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
 | `tests/random.rs` (1), default 3000 cases | No panic, hang or unbounded output on garbage | `cargo test --locked -p genui-lang --test random` | 0.5 s (debug) | Rust |
 | `tests/random.rs`, CI pass | Same, 100,000 cases | `GENUI_RANDOM_CASES=100000 cargo test --locked --release -p genui-lang --test random` | 3.0 s run; 8.2 s cold including the release build | Rust |
 | `genui-ffi` unit test (1, `src/lib.rs`) | A UTF-8 character split across two pushes | `cargo test --locked -p genui-ffi --lib` | under 0.1 s | Rust |
@@ -147,6 +147,11 @@ One test per bound in AGENTS.md invariant 2, using a two-component library:
 | `a_long_literal_repeated_by_each_is_bounded` | String cost: a 100 KB literal in a 1000-item `@Each` runs out of steps instead of producing 100 MB |
 | `state_defaults_share_one_budget` | 100 defaults of about 10,000 steps each: one `runtime-error`, the first default set, the last null |
 | `an_array_past_the_limit_is_reported` | `MAX_ARRAY`: a 10,001-item literal gives a `runtime-error` |
+| `a_state_read_costs_its_size` | A 16 KiB default read once per item of a 10,000-item `@Each` runs out of steps |
+| `a_set_inside_each_pays_for_its_loop_variables` | `@Set` in a nested `@Each` is charged for the loop variables it keeps |
+| `a_default_cut_by_a_size_limit_is_reported` | Array and string limits inside defaults name the default |
+| `a_deep_default_does_not_claim_the_budget_ran_out` | A default past `MAX_EVAL_DEPTH` reports depth; later defaults still evaluate |
+| `a_deep_statement_still_streaming_is_not_reported_yet` | The parser depth error waits for the statement to complete or the final render |
 
 The last two run inside `small_stack`, a thread with a 2 MiB stack (`2 << 20`). That is Rust's default for spawned threads and smaller than a typical host main thread, so a recursion that grows with input fails here before it fails in an app. A test for anything recursive belongs inside `small_stack`.
 

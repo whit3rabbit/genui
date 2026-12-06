@@ -198,3 +198,97 @@ fn set_value_that_contains_its_own_action_terminates() {
         assert!(r.root.is_object());
     });
 }
+
+/// `s0` is 64 bytes; each `s<i>` doubles it, so `s<k>` is `64 << k` bytes.
+fn doubled(k: usize) -> String {
+    let mut t = format!("s0 = \"{}\"\n", "x".repeat(64));
+    for i in 1..=k {
+        t.push_str(&format!("s{i} = s{} + s{}\n", i - 1, i - 1));
+    }
+    t
+}
+
+#[test]
+fn a_state_read_costs_its_size() {
+    // Reading a 16 KiB default once per item rendered 164 MB without an error.
+    let text = format!(
+        "root = Stack(big)\n$s = s8\n{}n = [{}]\nbig = @Each(n, \"a\", Text($s))\n",
+        doubled(8),
+        vec!["1"; 10_000].join(",")
+    );
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert!(out_len(&r) < 32 << 20, "{}", out_len(&r));
+    assert!(
+        r.errors.iter().any(|e| e.code == "runtime-error"),
+        "{:?}",
+        r.errors
+    );
+}
+
+#[test]
+fn a_set_inside_each_pays_for_its_loop_variables() {
+    // Each @Set copied the outer 16 KiB item: 10,000 copies, 514 MB resident, no error.
+    let text = format!(
+        "root = Stack([Text(\"\" + @Count(big))])\n{}n = [{}]\nA = [s8]\n\
+         big = @Each(A, \"a\", @Each(n, \"b\", @Set($x, 1)))\n",
+        doubled(8),
+        vec!["1"; 10_000].join(",")
+    );
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert!(
+        r.errors.iter().any(|e| e.code == "runtime-error"),
+        "{:?}",
+        r.errors
+    );
+}
+
+#[test]
+fn a_default_cut_by_a_size_limit_is_reported() {
+    let text = format!(
+        "root = Stack([Text(\"ok\")])\n$a = [{}]\n{}$t = s14 + s14\n",
+        vec!["1"; genui_lang::eval::MAX_ARRAY + 1].join(","),
+        doubled(14)
+    );
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    let named = |n: &str| {
+        r.errors
+            .iter()
+            .any(|e| e.code == "runtime-error" && e.statement_id.as_deref() == Some(n))
+    };
+    assert!(named("$a") && named("$t"), "{:?}", r.errors);
+}
+
+#[test]
+fn a_deep_default_does_not_claim_the_budget_ran_out() {
+    let mut text =
+        String::from("root = Stack([Text($later)])\n$deep = c0\n$later = \"still here\"\n");
+    for i in 0..200 {
+        text.push_str(&format!("c{i} = c{}\n", i + 1));
+    }
+    text.push_str("c200 = 1\n");
+    let (r, state) = render(&text, &lib(), true, &NoHost);
+    assert!(matches!(&state["$later"], Value::Str(s) if s == "still here"));
+    let e = r
+        .errors
+        .iter()
+        .find(|e| e.statement_id.as_deref() == Some("$deep"))
+        .expect("the depth limit is reported");
+    assert!(e.message.contains("deeper"), "{}", e.message);
+}
+
+#[test]
+fn a_deep_statement_still_streaming_is_not_reported_yet() {
+    let text = format!("root = Stack([Text(\"ok\")])\nx = {}1", "(".repeat(200));
+    let (r, _) = render(&text, &lib(), false, &NoHost);
+    assert!(
+        !r.errors.iter().any(|e| e.code == "limit-exceeded"),
+        "{:?}",
+        r.errors
+    );
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert!(
+        r.errors.iter().any(|e| e.code == "limit-exceeded"),
+        "{:?}",
+        r.errors
+    );
+}

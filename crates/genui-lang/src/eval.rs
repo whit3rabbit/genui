@@ -62,6 +62,9 @@ pub struct Evaluator<'a> {
     /// Limits already reported that do not halt evaluation (array and string size), so a
     /// loop that meets one 10,000 times adds one error, not 10,000.
     reported: Vec<&'static str>,
+    /// Copies of the limit errors in `errors` (budget, depth, size), for
+    /// `Document::initial_state_report`, which keeps nothing else from a default.
+    limit_errors: Vec<OpenUIError>,
     depth: u32,
     /// Summarizing a `@Set` value: a `@Set` inside it shows null instead of recursing.
     in_set_value: bool,
@@ -91,6 +94,7 @@ impl<'a> Evaluator<'a> {
             steps: 0,
             limit_hit: false,
             reported: Vec::new(),
+            limit_errors: Vec::new(),
             depth: 0,
             in_set_value: false,
             current: None,
@@ -115,6 +119,11 @@ impl<'a> Evaluator<'a> {
         self.limit_hit
     }
 
+    /// The limit errors this evaluation met, in order.
+    pub fn limit_errors(&self) -> &[OpenUIError] {
+        &self.limit_errors
+    }
+
     fn tick(&mut self) -> bool {
         self.charge(1)
     }
@@ -133,11 +142,9 @@ impl<'a> Evaluator<'a> {
     fn stop(&mut self, message: String) {
         if !self.limit_hit {
             self.limit_hit = true;
-            self.errors.push(OpenUIError::runtime(
-                "runtime-error",
-                self.current.clone(),
-                message,
-            ));
+            let e = OpenUIError::runtime("runtime-error", self.current.clone(), message);
+            self.limit_errors.push(e.clone());
+            self.errors.push(e);
         }
     }
 
@@ -145,11 +152,9 @@ impl<'a> Evaluator<'a> {
     fn size_limit(&mut self, kind: &'static str, message: String) {
         if !self.reported.contains(&kind) {
             self.reported.push(kind);
-            self.errors.push(OpenUIError::runtime(
-                "runtime-error",
-                self.current.clone(),
-                message,
-            ));
+            let e = OpenUIError::runtime("runtime-error", self.current.clone(), message);
+            self.limit_errors.push(e.clone());
+            self.errors.push(e);
         }
     }
 
@@ -280,7 +285,11 @@ impl<'a> Evaluator<'a> {
                     .collect(),
             ),
             Expr::Ref(n) => self.eval_ref(n).0,
-            Expr::State(n) => self.state.get(n).cloned().unwrap_or(Value::Null),
+            // A state value is reused like a statement's, so a read costs its size.
+            Expr::State(n) => match self.state.get(n) {
+                Some(_) => self.copied(|ev| &ev.state[n.as_str()]),
+                None => Value::Null,
+            },
             Expr::Assign(_, v) => self.val(v),
             Expr::Comp(name, args) => self.component(name, args),
             Expr::Call(name, args) => self.call(name, args),
@@ -601,11 +610,18 @@ impl<'a> Evaluator<'a> {
                 url: self.val(args.first()?),
             }),
             "Set" => match args.first()? {
-                Expr::State(t) => Some(Step::Set {
-                    target: t.clone(),
-                    value: args.get(1).cloned().unwrap_or(Expr::Null),
-                    locals: self.locals.clone(),
-                }),
+                Expr::State(t) => {
+                    // The step keeps a copy of the loop variables, which costs their size.
+                    let size = locals_size(&self.locals, MAX_STEPS.saturating_sub(self.steps));
+                    if !self.charge(size) {
+                        return None;
+                    }
+                    Some(Step::Set {
+                        target: t.clone(),
+                        value: args.get(1).cloned().unwrap_or(Expr::Null),
+                        locals: self.locals.clone(),
+                    })
+                }
                 _ => None,
             },
             "Reset" => {
@@ -794,11 +810,27 @@ impl<'a> Evaluator<'a> {
 
     /// The value a `@Set` writes, evaluated now with its captured loop variables.
     pub fn set_value(&mut self, value: &Expr, locals: &[(String, Value)]) -> Value {
+        let size = locals_size(locals, MAX_STEPS.saturating_sub(self.steps));
+        if !self.charge(size) {
+            return Value::Null;
+        }
         let saved = std::mem::replace(&mut self.locals, locals.to_vec());
         let v = self.val(value);
         self.locals = saved;
         v
     }
+}
+
+/// What copying `@Each` loop variables costs, counted up to `cap`.
+fn locals_size(locals: &[(String, Value)], cap: u64) -> u64 {
+    let mut n = 0u64;
+    for (_, v) in locals {
+        n = n.saturating_add(v.size_capped(cap.saturating_sub(n)));
+        if n > cap {
+            break;
+        }
+    }
+    n
 }
 
 /// Builds summary objects directly: `json!` with an expression argument serializes it again,
