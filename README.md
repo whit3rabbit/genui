@@ -102,6 +102,20 @@ act workflow_dispatch -W .github/workflows/ci.yml \
   --secret-file /dev/null --env-file /dev/null --var-file /dev/null --input-file /dev/null
 ```
 
+### Publishing
+
+`genui-lang` and `genui-ffi` go to crates.io together, same version (`[workspace.package]` and the `genui-lang` entry in `[workspace.dependencies]`). `.github/workflows/publish.yml` runs on a `v*` tag: the CI checks, a check that the tag names that version, then `cargo publish` for each crate through [trusted publishing](https://crates.io/docs/trusted-publishing) (no stored token). A version already on crates.io is skipped, so a failed run can be re-run.
+
+crates.io sets up trusted publishing only for a crate that exists, so the first release is by hand:
+
+1. `cargo publish -p genui-lang`, then `cargo publish -p genui-ffi`, with an API token that has the `publish-new` scope. Revoke the token afterwards.
+2. On each crate's crates.io settings page, add a trusted publisher: owner `whit3rabbit`, repository `genui`, workflow `publish.yml`, environment `release`.
+3. In the GitHub repository, create the `release` environment with a required reviewer.
+
+After that, a release is: bump `version` in both places in `Cargo.toml`, commit, `git tag v<version>`, push the tag.
+
+Under `act` the publish job stops at the auth step (act has no OIDC token), which makes it safe to run: `act push -e <event with "ref": "refs/tags/v0.1.0">` and the flags above.
+
 Only Linux arm64 under `act` has run so far. macOS is covered by local runs; Windows and x86_64 have not run.
 
 ## Not done

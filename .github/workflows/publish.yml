@@ -1,0 +1,77 @@
+name: Publish
+
+# Publishes genui-lang, then genui-ffi, to crates.io when a version tag is pushed.
+#
+# Trusted publishing: no stored token. The job trades GitHub's OIDC token for a short-lived
+# crates.io token that can only publish the crates configured for this repository and this
+# workflow file. crates.io sets that up only for a crate that already exists, so the FIRST
+# release of each crate is published by hand with an API token (README, "Publishing").
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: checks
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    # Protection rules (required reviewer, tags only) live on this environment in the repo's
+    # settings; crates.io's trusted publisher entry names it too.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      # Before any token exists: the tag must name the version in Cargo.toml.
+      - name: Tag matches the crate versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="${TAG#v}"
+          for crate in genui-lang genui-ffi; do
+            have=$(cargo metadata --locked --no-deps --format-version 1 \
+              | jq -r --arg n "$crate" '.packages[] | select(.name == $n) | .version')
+            if [ "$have" != "$want" ]; then
+              echo "::error::tag $TAG but $crate is $have"
+              exit 1
+            fi
+          done
+
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+
+      # Dependency order. A version already on crates.io is skipped, so a run that failed
+      # after the first crate can be re-run. cargo waits until each upload is in the index.
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          for crate in genui-lang genui-ffi; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -A 'genui-publish (github actions)' \
+              "https://crates.io/api/v1/crates/$crate/$version")
+            if [ "$code" = 200 ]; then
+              echo "$crate $version is already published, skipping"
+              continue
+            fi
+            cargo publish --locked -p "$crate"
+          done
