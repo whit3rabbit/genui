@@ -1,0 +1,131 @@
+//! The system prompt matches lang-core's byte for byte.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use genui_lang::{system_prompt, Library};
+use serde_json::{json, Value as Json};
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+fn read_json(name: &str) -> Json {
+    serde_json::from_str(&fs::read_to_string(fixture(name)).unwrap()).unwrap()
+}
+
+/// swift-lang's shared fixture: `generateSystemPrompt({ library: spec, promptOptions: { tools: spec.tools } })`.
+#[test]
+fn matches_lang_core_byte_for_byte() {
+    let spec = read_json("prompt/expected-spec.json");
+    let options = json!({ "tools": spec["tools"] });
+    let got = system_prompt(&spec, &options).unwrap();
+    let want = fs::read_to_string(fixture("prompt/expected-prompt.txt")).unwrap();
+    if got != want {
+        let at = got
+            .bytes()
+            .zip(want.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let lo = at.saturating_sub(80);
+        panic!(
+            "first difference at byte {at}\n--- got\n{}\n--- want\n{}",
+            String::from_utf8_lossy(&got.as_bytes()[lo..(at + 80).min(got.len())]),
+            String::from_utf8_lossy(&want.as_bytes()[lo..(at + 80).min(want.len())]),
+        );
+    }
+}
+
+/// The spec the prompt is made from is also one `Library` loads: one file for both.
+#[test]
+fn prompt_spec_is_a_library() {
+    let spec = read_json("prompt/expected-spec.json");
+    let lib = Library::from_value(&spec).unwrap();
+    assert_eq!(lib.root.as_deref(), Some("Screen"));
+    assert!(lib.components.contains_key("PassengerCount"));
+}
+
+fn card() -> Json {
+    json!({
+        "root": "Card",
+        "components": { "Card": { "signature": "Card(children: Component[])", "description": "Root" } }
+    })
+}
+
+#[test]
+fn local_prompt_from_a_library_spec() {
+    let p = system_prompt(&card(), &Json::Null).unwrap();
+    assert!(p.contains("openui-lang"));
+    assert!(p.contains("Card(children: Component[]) — Root"));
+    assert!(!p.starts_with("]]>openui:config"));
+    // No tools and no bindings: no expressions, no built-ins.
+    assert!(!p.contains("## Built-in Functions"));
+    assert!(!p.contains("Query"));
+}
+
+#[test]
+fn bindings_without_tools_name_no_query() {
+    let p = system_prompt(&card(), &json!({ "bindings": true })).unwrap();
+    assert!(p.contains("IMPORTANT @Each rule"));
+    assert!(p.contains("on data. Do NOT hardcode"));
+    assert!(!p.contains("Query"));
+    assert!(!p.contains("Col("));
+    assert!(p.contains("3. Every $binding appears in at least one component or expression."));
+}
+
+#[test]
+fn options_and_modes() {
+    let p = system_prompt(
+        &card(),
+        &json!({
+            "preamble": "You draw UI for Joan.",
+            "editMode": true,
+            "inlineMode": true,
+            "examples": ["root = Card([])"],
+            "additionalRules": ["Keep it short."]
+        }),
+    )
+    .unwrap();
+    assert!(p.starts_with("You draw UI for Joan.\n\n## Syntax Rules"));
+    assert!(p.contains("## Examples\n\nroot = Card([])\n\n"));
+    assert!(p.contains("## Edit Mode"));
+    assert!(p.contains("## Inline Mode"));
+    assert!(p.ends_with("\n\n- Keep it short."));
+}
+
+#[test]
+fn custom_actions_without_action_props() {
+    let mut lib = card();
+    lib["actions"] = json!({ "Share": { "signature": "Share(text: string)" } });
+    let p = system_prompt(&lib, &Json::Null).unwrap();
+    assert!(p.contains(
+        "## Action — Button Behavior\n\nPass one step, or Action([...]) with several steps, as a button's action.\n\nAvailable steps:\n- @Share(text: string)"
+    ));
+}
+
+#[test]
+fn ungrouped_components_go_under_other() {
+    let lib = json!({
+        "root": "A",
+        "components": { "A": { "signature": "A()" }, "B": { "signature": "B()" } },
+        "componentGroups": [ { "name": "Main", "components": ["A", "Missing"] } ]
+    });
+    let p = system_prompt(&lib, &Json::Null).unwrap();
+    assert!(p.contains("### Main\nA()\n\n### Other\nB()"));
+}
+
+#[test]
+fn bad_specs_are_errors_not_panics() {
+    assert!(system_prompt(&json!([]), &Json::Null).is_err());
+    assert!(system_prompt(&card(), &json!("x")).is_err());
+    assert!(system_prompt(&json!({ "components": { "A": {} } }), &Json::Null).is_err());
+}
+
+#[test]
+fn conformance_library_prompt() {
+    let lib = read_json("1.0/library.json");
+    let p = system_prompt(&lib, &Json::Null).unwrap();
+    assert!(p.contains("Stack(children: any[], direction?: \"row\" | \"column\")"));
+}

@@ -2,7 +2,13 @@
 
 `1.0/` is a copy of `spec/fixtures/1.0/` from https://github.com/thesysdev/openui
 at commit `5d0d1f51bda574f78e369354fc937aec54252a36`, used as the conformance oracle.
-Its license follows.
+
+`prompt/expected-spec.json` and `prompt/expected-prompt.txt` come from
+`packages/swift-lang/Tests/SharedFixtureTests/Fixtures/` at the same commit: a library spec
+and the system prompt lang-core generates for it. The prompt text in `src/prompt.rs` is
+copied from `packages/lang-core/src/parser/prompt.ts` at that commit.
+
+The license for all of it follows.
 
 ```text
 The MIT License (MIT)
