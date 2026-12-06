@@ -679,7 +679,7 @@ impl<'a> Evaluator<'a> {
                 _ => 0.0,
             }),
             "Filter" => filter(&arg(0), &arg(1), &arg(2), &arg(3), args.len() > 2),
-            "Sort" => sort(arg(0), &arg(1), &arg(2)),
+            "Sort" => self.sort(arg(0), &arg(1), &arg(2)),
             "Round" => {
                 let d = arg(1).to_number().clamp(0.0, 100.0) as i32;
                 let p = 10f64.powi(d);
@@ -808,6 +808,47 @@ impl<'a> Evaluator<'a> {
         }
     }
 
+    /// `@Sort`. Each item's key is built once. An item costs one step plus its key's length
+    /// cost times about log2(n), the comparisons it takes part in; short keys cost one step,
+    /// so sorting 10,000 short rows stays well inside the budget.
+    fn sort(&mut self, arr: Value, field: &Value, dir: &Value) -> Value {
+        let Value::Array(items) = arr else {
+            return arr;
+        };
+        let field = if field.is_nullish() {
+            String::new()
+        } else {
+            field.to_js_string()
+        };
+        let desc = matches!(dir, Value::Str(s) if s == "desc");
+        let rounds = u64::from(usize::BITS - items.len().leading_zeros()) + 1;
+        let mut keyed = Vec::with_capacity(items.len());
+        for item in items {
+            let k = item.path(&field);
+            let text = if k.is_nullish() {
+                String::new()
+            } else {
+                k.to_js_string()
+            };
+            if !self.charge(1 + string_cost(text.len()).saturating_mul(rounds)) {
+                return Value::Null;
+            }
+            keyed.push((numeric_key(&k), crate::collate::SortKey::new(&text), item));
+        }
+        let sorted = merge_sort(keyed, &|a, b| {
+            let o = match (a.0, b.0) {
+                (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
+                _ => a.1.cmp(&b.1),
+            };
+            if desc {
+                o.reverse()
+            } else {
+                o
+            }
+        });
+        Value::Array(sorted.into_iter().map(|(_, _, item)| item).collect())
+    }
+
     /// The value a `@Set` writes, evaluated now with its captured loop variables.
     pub fn set_value(&mut self, value: &Expr, locals: &[(String, Value)]) -> Value {
         let size = locals_size(locals, MAX_STEPS.saturating_sub(self.steps));
@@ -888,6 +929,8 @@ fn filter(arr: &Value, field: &Value, op: &Value, value: &Value, has_op: bool) -
     } else {
         "==".into()
     };
+    // Built once, not once per item.
+    let needle = value.to_js_string();
     let keep = |e: &Value| {
         let x = e.path(&field);
         match op.as_str() {
@@ -903,7 +946,7 @@ fn filter(arr: &Value, field: &Value, op: &Value, value: &Value, has_op: bool) -
                 } else {
                     x.to_js_string()
                 };
-                hay.contains(&value.to_js_string())
+                hay.contains(&needle)
             }
             _ => false,
         }
@@ -911,25 +954,30 @@ fn filter(arr: &Value, field: &Value, op: &Value, value: &Value, has_op: bool) -
     Value::Array(items.iter().filter(|e| keep(e)).cloned().collect())
 }
 
-fn sort(arr: Value, field: &Value, dir: &Value) -> Value {
-    let Value::Array(mut items) = arr else {
-        return arr;
-    };
-    let field = if field.is_nullish() {
-        String::new()
-    } else {
-        field.to_js_string()
-    };
-    let desc = matches!(dir, Value::Str(s) if s == "desc");
-    items.sort_by(|a, b| {
-        let o = compare_sort_keys(&a.path(&field), &b.path(&field));
-        if desc {
-            o.reverse()
+/// Stable merge sort that never panics, whatever `cmp` answers. `slice::sort_by` may panic
+/// when the order is not total, and `@Sort`'s order is not: numbers compare as numbers
+/// and everything else as text, so "2" < "10" < "1a" < "2".
+fn merge_sort<T>(v: Vec<T>, cmp: &impl Fn(&T, &T) -> Ordering) -> Vec<T> {
+    if v.len() <= 1 {
+        return v;
+    }
+    let mut left = v;
+    let right = left.split_off(left.len() / 2);
+    let (left, right) = (merge_sort(left, cmp), merge_sort(right, cmp));
+    let mut out = Vec::with_capacity(left.len() + right.len());
+    let (mut l, mut r) = (left.into_iter().peekable(), right.into_iter().peekable());
+    while let (Some(a), Some(b)) = (l.peek(), r.peek()) {
+        // Equal items keep their order: the left one goes first.
+        let next = if cmp(b, a) == Ordering::Less {
+            r.next()
         } else {
-            o
-        }
-    });
-    Value::Array(items)
+            l.next()
+        };
+        out.extend(next);
+    }
+    out.extend(l);
+    out.extend(r);
+    out
 }
 
 fn numeric_key(v: &Value) -> Option<f64> {
@@ -941,18 +989,4 @@ fn numeric_key(v: &Value) -> Option<f64> {
         }
         _ => None,
     }
-}
-
-fn compare_sort_keys(a: &Value, b: &Value) -> Ordering {
-    if let (Some(x), Some(y)) = (numeric_key(a), numeric_key(b)) {
-        return x.partial_cmp(&y).unwrap_or(Ordering::Equal);
-    }
-    let s = |v: &Value| {
-        if v.is_nullish() {
-            String::new()
-        } else {
-            v.to_js_string()
-        }
-    };
-    crate::collate::compare(&s(a), &s(b))
 }

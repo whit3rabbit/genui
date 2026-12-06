@@ -292,3 +292,63 @@ fn a_deep_statement_still_streaming_is_not_reported_yet() {
         r.errors
     );
 }
+
+#[test]
+fn sorting_long_strings_is_budgeted() {
+    // 100 strings of 32 KiB took 3.4 s to sort, with no error: every comparison folded
+    // both strings again.
+    let items: Vec<String> = (0..100).map(|i| format!("(\"{i}\" + s9)")).collect();
+    let text = format!(
+        "root = Stack([Text(\"\" + @Count(q))])\n{}arr = [{}]\nq = @Sort(arr, \"\")\n",
+        doubled(9),
+        items.join(",")
+    );
+    let started = Instant::now();
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        r.errors.iter().any(|e| e.code == "runtime-error"),
+        "{:?}",
+        r.errors
+    );
+}
+
+#[test]
+fn sorting_many_short_rows_fits_the_budget() {
+    let rows: Vec<String> = (0..genui_lang::eval::MAX_ARRAY)
+        .map(|i| format!("{{n: \"r{}\"}}", (i * 7919) % 10_000))
+        .collect();
+    let text = format!(
+        "root = Stack([Text(\"\" + @Count(q))])\nrows = [{}]\nq = @Sort(rows, \"n\")\n",
+        rows.join(",")
+    );
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(r.root["props"]["children"][0]["props"]["text"], "10000");
+}
+
+#[test]
+fn sort_with_a_mixed_order_keeps_every_item() {
+    // Numbers compare as numbers, the rest as text: "2" < "10" < "1a" < "2". The sort must
+    // not panic on that and must not lose items.
+    let items: Vec<String> = (0..2000u32)
+        .map(|i| {
+            let r = i.wrapping_mul(2_654_435_761) % 97;
+            match r % 3 {
+                0 => format!("\"{r}\""),
+                1 => format!("\"{r}a\""),
+                _ => format!("{r}"),
+            }
+        })
+        .collect();
+    let text = format!(
+        "root = Stack([Text(\"\" + @Count(q))])\narr = [{}]\nq = @Sort(arr, \"\")\n",
+        items.join(",")
+    );
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert_eq!(r.root["props"]["children"][0]["props"]["text"], "2000");
+}

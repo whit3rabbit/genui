@@ -4,23 +4,37 @@
 //! Punctuation sorts before digits, and digits before letters. Scripts other than Latin fall
 //! back to code point order at the primary level.
 
+#[cfg(test)]
 use std::cmp::Ordering;
 
+/// One comparison, for the tests; `@Sort` builds each [`SortKey`] once instead.
+#[cfg(test)]
 pub fn compare(a: &str, b: &str) -> Ordering {
-    let ka: Vec<Key> = a.chars().map(key).collect();
-    let kb: Vec<Key> = b.chars().map(key).collect();
-    let primary = |k: &[Key]| k.iter().map(|k| (k.class, k.base)).collect::<Vec<_>>();
-    primary(&ka)
-        .cmp(&primary(&kb))
-        .then_with(|| {
-            let acc = |k: &[Key]| k.iter().map(|k| k.accent).collect::<Vec<_>>();
-            acc(&ka).cmp(&acc(&kb))
-        })
-        .then_with(|| {
-            let case = |k: &[Key]| k.iter().map(|k| k.upper).collect::<Vec<_>>();
-            case(&ka).cmp(&case(&kb))
-        })
-        .then_with(|| a.cmp(b))
+    SortKey::new(a).cmp(&SortKey::new(b))
+}
+
+/// A string's collation key. Comparing two keys gives [`compare`]'s answer; building them
+/// once per item keeps a sort from folding every string again on each comparison.
+/// The field order is the comparison order: base letters, then accents, then case, then
+/// the text itself.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct SortKey {
+    primary: Vec<(u8, char)>,
+    accent: Vec<u8>,
+    upper: Vec<bool>,
+    text: String,
+}
+
+impl SortKey {
+    pub fn new(s: &str) -> Self {
+        let keys: Vec<Key> = s.chars().map(key).collect();
+        SortKey {
+            primary: keys.iter().map(|k| (k.class, k.base)).collect(),
+            accent: keys.iter().map(|k| k.accent).collect(),
+            upper: keys.iter().map(|k| k.upper).collect(),
+            text: s.to_string(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +68,10 @@ fn key(c: char) -> Key {
 
 /// Strip a Latin-1 or Latin Extended-A accent: the base letter and an accent rank.
 fn fold(c: char) -> (char, u8) {
+    // Every accented letter in the table is outside ASCII.
+    if c.is_ascii() {
+        return (c, 0);
+    }
     const TABLE: &[(&str, char)] = &[
         ("àáâãäåāăą", 'a'),
         ("ÀÁÂÃÄÅĀĂĄ", 'A'),

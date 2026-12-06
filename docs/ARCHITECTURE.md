@@ -141,7 +141,7 @@ Only literals are typed statically (`SVal::of`, `analyze.rs:300`); a reference o
 
 ## Evaluation details worth knowing
 
-- **Built-ins** (`Evaluator::builtin`, `eval.rs:570`) follow JavaScript coercions from `value.rs` and `number.rs` (ECMA-262 `ToNumber`, `Number::toString`, `IsLooselyEqual`). `@Sort` compares strings with `collate::compare`, an approximation of ICU root collation for Latin text, not ICU itself.
+- **Built-ins** (`Evaluator::builtin`, `eval.rs:570`) follow JavaScript coercions from `value.rs` and `number.rs` (ECMA-262 `ToNumber`, `Number::toString`, `IsLooselyEqual`). `@Sort` compares strings with `collate::SortKey`, an approximation of ICU root collation for Latin text, not ICU itself. It builds one key per item and sorts with its own stable `merge_sort`, because its order (numbers as numbers, everything else as text) is not total and `slice::sort_by` may panic on that. Each item costs one step plus its key's `string_cost` times about log2(n).
 - **Library functions** go to `Host::call_function` (`eval.rs:29`) with params bound by position and checked; a result that does not match `returns` is a `runtime-error`. `NoHost` returns an error for every call. In `Mode::Default` functions are not called at all.
 - **Custom actions** become `Step::Custom` only when every argument is valid (section 6.3); otherwise the action is empty.
 - **`Query`** reads its third argument (defaults) when referenced; **`Mutation`** reads `{status: "idle", data: null, error: null}` (`eval.rs:133`). Neither ever fetches.

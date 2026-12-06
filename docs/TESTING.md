@@ -11,7 +11,7 @@ Times were measured on 2026-12-06 on an Apple M4 Max (14 cores), macOS, cargo an
 | `genui-lang` unit tests (27, in `src/`) | Lexer, parser depth limit, fence and comment handling, JS number formatting, collation, the ECMAScript regex translation | `cargo test --locked -p genui-lang --lib` | under 0.1 s | Rust |
 | `tests/conformance.rs` (4) | OpenUI 1.0 level 1 fixtures, streaming equals parsing, every prefix renders | `cargo test --locked -p genui-lang --test conformance` | 0.3 s | Rust |
 | `tests/prompt.rs` (9) | System prompt byte-identical to lang-core | `cargo test --locked -p genui-lang --test prompt` | under 0.1 s | Rust |
-| `tests/limits.rs` (15) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
+| `tests/limits.rs` (18) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
 | `tests/random.rs` (1), default 3000 cases | No panic, hang or unbounded output on garbage | `cargo test --locked -p genui-lang --test random` | 0.5 s (debug) | Rust |
 | `tests/random.rs`, CI pass | Same, 100,000 cases | `GENUI_RANDOM_CASES=100000 cargo test --locked --release -p genui-lang --test random` | 3.0 s run; 8.2 s cold including the release build | Rust |
 | `genui-ffi` unit test (1, `src/lib.rs`) | A UTF-8 character split across two pushes | `cargo test --locked -p genui-ffi --lib` | under 0.1 s | Rust |
@@ -152,6 +152,9 @@ One test per bound in AGENTS.md invariant 2, using a two-component library:
 | `a_default_cut_by_a_size_limit_is_reported` | Array and string limits inside defaults name the default |
 | `a_deep_default_does_not_claim_the_budget_ran_out` | A default past `MAX_EVAL_DEPTH` reports depth; later defaults still evaluate |
 | `a_deep_statement_still_streaming_is_not_reported_yet` | The parser depth error waits for the statement to complete or the final render |
+| `sorting_long_strings_is_budgeted` | 100 strings of 32 KiB: `runtime-error` within 1 s (was 3.4 s in release, no error) |
+| `sorting_many_short_rows_fits_the_budget` | 10,000 short rows sort with no error |
+| `sort_with_a_mixed_order_keeps_every_item` | A non-total order neither panics nor loses items (passed before the fix too; a guard) |
 
 The last two run inside `small_stack`, a thread with a 2 MiB stack (`2 << 20`). That is Rust's default for spawned threads and smaller than a typical host main thread, so a recursion that grows with input fails here before it fails in an app. A test for anything recursive belongs inside `small_stack`.
 
