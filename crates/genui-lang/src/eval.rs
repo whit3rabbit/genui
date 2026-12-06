@@ -18,6 +18,10 @@ use crate::StateStore;
 /// Evaluation steps per render. A program that needs more renders nothing further and
 /// reports `runtime-error`, instead of hanging the host.
 pub const MAX_STEPS: u64 = 200_000;
+/// Deepest nesting of evaluation, counted across statements: `a = Stack([b])`,
+/// `b = Stack([c])` ... is one level per statement. Past it the value is null with a
+/// `runtime-error`, so a long chain cannot overflow the host's stack.
+pub const MAX_EVAL_DEPTH: u32 = 128;
 /// Longest array evaluation may build (`@Each`, pluck, literals).
 pub const MAX_ARRAY: usize = 10_000;
 
@@ -53,6 +57,9 @@ pub struct Evaluator<'a> {
     cycles: usize,
     steps: u64,
     limit_hit: bool,
+    depth: u32,
+    /// Summarizing a `@Set` value: a `@Set` inside it shows null instead of recursing.
+    in_set_value: bool,
     current: Option<String>,
     pub unresolved: BTreeSet<String>,
     pub errors: Vec<OpenUIError>,
@@ -78,6 +85,8 @@ impl<'a> Evaluator<'a> {
             cycles: 0,
             steps: 0,
             limit_hit: false,
+            depth: 0,
+            in_set_value: false,
             current: None,
             unresolved: BTreeSet::new(),
             errors: Vec::new(),
@@ -94,15 +103,20 @@ impl<'a> Evaluator<'a> {
         if self.steps <= MAX_STEPS {
             return true;
         }
+        self.stop(format!("evaluation stopped after {MAX_STEPS} steps"));
+        false
+    }
+
+    /// A limit was hit: report it once, and stop `@Each` loops.
+    fn stop(&mut self, message: String) {
         if !self.limit_hit {
             self.limit_hit = true;
             self.errors.push(OpenUIError::runtime(
                 "runtime-error",
                 self.current.clone(),
-                format!("evaluation stopped after {MAX_STEPS} steps"),
+                message,
             ));
         }
-        false
     }
 
     /// Evaluate a statement by name with cycle detection. `resolved` is false for a missing
@@ -196,6 +210,19 @@ impl<'a> Evaluator<'a> {
     }
 
     pub fn eval(&mut self, e: &Expr) -> Value {
+        if self.depth >= MAX_EVAL_DEPTH {
+            self.stop(format!(
+                "evaluation nested deeper than {MAX_EVAL_DEPTH} levels"
+            ));
+            return Value::Null;
+        }
+        self.depth += 1;
+        let v = self.eval_inner(e);
+        self.depth -= 1;
+        v
+    }
+
+    fn eval_inner(&mut self, e: &Expr) -> Value {
         if !self.tick() {
             return Value::Null;
         }
@@ -667,8 +694,17 @@ impl<'a> Evaluator<'a> {
                 value,
                 locals,
             } => {
-                let v = self.set_value(value, locals);
-                let v = self.summarize(&v);
+                // The value is evaluated now for the summary; one that holds this action
+                // again (a button whose @Set reads `root`) would recurse without end.
+                let v = if self.in_set_value {
+                    Json::Null
+                } else {
+                    self.in_set_value = true;
+                    let v = self.set_value(value, locals);
+                    let v = self.summarize(&v);
+                    self.in_set_value = false;
+                    v
+                };
                 step_json("Set", vec![Json::String(target.clone()), v])
             }
             Step::Reset { targets } => {

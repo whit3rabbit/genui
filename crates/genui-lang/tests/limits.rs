@@ -68,3 +68,49 @@ fn reference_fan_out_is_linear() {
     assert!(started.elapsed() < Duration::from_secs(10));
     assert!(r.root.is_object());
 }
+
+/// Runs `f` on a 2 MiB stack, Rust's default for spawned threads and smaller than a host's
+/// main thread, so a recursion bug shows up here first.
+fn small_stack(f: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(f)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn long_reference_chain_stops_with_runtime_error() {
+    small_stack(|| {
+        let mut text = String::from("root = Stack([s0])\n");
+        for i in 0..4000 {
+            text.push_str(&format!("s{i} = Stack([s{}])\n", i + 1));
+        }
+        text.push_str("s4000 = Text(\"leaf\")\n");
+        let (r, _) = render(&text, &lib(), true, &NoHost);
+        assert!(
+            r.errors.iter().any(|e| e.code == "runtime-error"),
+            "{:?}",
+            r.errors
+        );
+    });
+}
+
+#[test]
+fn set_value_that_contains_its_own_action_terminates() {
+    // Found by tests/random.rs (case 8450): summarizing the @Set evaluated `root`, whose
+    // button holds the same @Set.
+    small_stack(|| {
+        let lib = Library::from_json(
+            r##"{"root":"Stack","schema":{"$defs":{
+            "Stack":{"properties":{"children":{"type":"array"}},"required":["children"]},
+            "Button":{"properties":{"label":{"type":"string"},"action":{"$ref":"#/$defs/ActionExpression"}},"required":["label"]},
+            "ActionExpression":{}}}}"##,
+        )
+        .unwrap();
+        let text = "root = Stack([Button(\"Pick\", @Set($sel, root))])";
+        let (r, _) = render(text, &lib, true, &NoHost);
+        assert!(r.root.is_object());
+    });
+}
