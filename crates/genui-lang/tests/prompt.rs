@@ -80,7 +80,7 @@ fn options_and_modes() {
     let p = system_prompt(
         &card(),
         &json!({
-            "preamble": "You draw UI for Joan.",
+            "preamble": "You draw UI for the app.",
             "editMode": true,
             "inlineMode": true,
             "examples": ["root = Card([])"],
@@ -88,7 +88,7 @@ fn options_and_modes() {
         }),
     )
     .unwrap();
-    assert!(p.starts_with("You draw UI for Joan.\n\n## Syntax Rules"));
+    assert!(p.starts_with("You draw UI for the app.\n\n## Syntax Rules"));
     assert!(p.contains("## Examples\n\nroot = Card([])\n\n"));
     assert!(p.contains("## Edit Mode"));
     assert!(p.contains("## Inline Mode"));

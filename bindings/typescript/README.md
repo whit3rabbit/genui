@@ -37,7 +37,7 @@ genui.validate("", { required: true });         // { result: "invalid", rule: "r
 
 ## Content Security Policy
 
-Compiling WebAssembly in a page needs `'wasm-unsafe-eval'` in `script-src`. If your CSP cannot allow that (Joan's does not), run genui in the backend: Rust (`genui-lang`), or Node with this package. Then send the JSON to the page and use `./types` there.
+Compiling WebAssembly in a page needs `'wasm-unsafe-eval'` in `script-src`. If your CSP cannot allow that, run genui in the backend: Rust (`genui-lang`), or Node with this package. Then send the JSON to the page and use `./types` there.
 
 ## Build and test
 

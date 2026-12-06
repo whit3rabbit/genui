@@ -1,6 +1,6 @@
 # genui for Swift hosts
 
-The Swift package in [`bindings/swift`](../bindings/swift) wraps genui's C ABI ([`crates/genui-ffi/include/genui.h`](../crates/genui-ffi/include/genui.h)) for SwiftUI, AppKit and UIKit apps such as TurboSpark. This guide covers getting it into an app, the API, a SwiftUI renderer with Swift 6 concurrency, and the rules the C library imposes.
+The Swift package in [`bindings/swift`](../bindings/swift) wraps genui's C ABI ([`crates/genui-ffi/include/genui.h`](../crates/genui-ffi/include/genui.h)) for SwiftUI, AppKit and UIKit apps. This guide covers getting it into an app, the API, a SwiftUI renderer with Swift 6 concurrency, and the rules the C library imposes.
 
 Related: [API.md](API.md) for the JSON shapes and error codes, [ARCHITECTURE.md](ARCHITECTURE.md) for how the C ABI and bindings sit on the core, [TESTING.md](TESTING.md) for every test suite.
 
@@ -78,7 +78,7 @@ There is no `x86_64-apple-ios` slice, so an Intel-Mac simulator is not covered. 
 
 ### A Rust host that already ships a static library
 
-An app that links its own Rust static library (TurboSpark's FFI, for example) should not also link `GenuiFFI.xcframework`: that is two Rust runtimes and two copies of the standard library in one binary. `genui-ffi` builds as an `rlib` too ([`crates/genui-ffi/Cargo.toml`](../crates/genui-ffi/Cargo.toml), `crate-type = ["staticlib", "rlib"]`), so the host can depend on it and re-export it:
+An app that links its own Rust static library should not also link `GenuiFFI.xcframework`: that is two Rust runtimes and two copies of the standard library in one binary. `genui-ffi` builds as an `rlib` too ([`crates/genui-ffi/Cargo.toml`](../crates/genui-ffi/Cargo.toml), `crate-type = ["staticlib", "rlib"]`), so the host can depend on it and re-export it:
 
 ```toml
 # host's Cargo.toml

@@ -1,6 +1,19 @@
 # genui
 
-A Rust implementation of [OpenUI Lang 1.0](https://github.com/thesysdev/openui/blob/main/spec/language.md), the compact language a model writes to describe a UI built from your own components. One core with bindings for Rust, C, Swift, and TypeScript (through WebAssembly). Written for a Tauri app (Joan) and a SwiftUI app (TurboSpark).
+[![crates.io](https://img.shields.io/crates/v/genui-lang.svg)](https://crates.io/crates/genui-lang)
+[![docs.rs](https://img.shields.io/docsrs/genui-lang)](https://docs.rs/genui-lang)
+[![CI](https://github.com/whit3rabbit/genui/actions/workflows/ci.yml/badge.svg)](https://github.com/whit3rabbit/genui/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+genui is a library for generative UI in chat apps: instead of answering only in text, the model answers with cards, lists, forms and buttons, the way ChatGPT and similar assistants draw rich replies inline.
+
+The model writes a short program in [OpenUI Lang 1.0](https://github.com/thesysdev/openui/blob/main/spec/language.md), and genui turns it into a JSON tree that your app draws with its own native components.
+
+The core is Rust, with a C ABI and bindings for Swift and TypeScript (through WebAssembly). It was written for a Tauri app and a SwiftUI app that needed the same parser on both sides.
+
+[Based on](#based-on) • [Install](#install) • [Usage](#usage) • [Safety model](#safety-model) • [Docs](docs/README.md) • [License](#license)
+
+## How it works
 
 The model writes a program like this:
 
@@ -10,86 +23,170 @@ list = @Each(flights.rows, "f", FlightCard(f.from, f.to, f.price))
 flights = Query("search_flights", {from: $from}, {rows: []})
 ```
 
-genui parses it as it streams in, checks it against your component library, evaluates it, and returns a JSON tree that the host draws with its own components. The host owns the renderer and every side effect.
+genui parses it as it streams in, checks it against your component library, evaluates it, and returns a JSON tree of `{ type, props }` nodes ([the shape](#the-json-a-render-returns)). Your app maps each `type` to a real view (a SwiftUI `View`, a React component, anything). genui never draws, never fetches, and never runs an action. The host owns the renderer and every side effect.
 
-## What is here
+The same library file that drives validation also generates the system prompt that teaches the model your components, so the two cannot drift apart.
 
-| Path | What it is | Published |
+## Based on
+
+genui is an independent Rust implementation of OpenUI Lang, the language and spec created by Thesys in [thesysdev/openui](https://github.com/thesysdev/openui) (MIT).
+
+- The language, its semantics and the error codes follow OpenUI's [language spec](https://github.com/thesysdev/openui/blob/main/spec/language.md).
+- The system prompt generator is a port of OpenUI's `lang-core` (`packages/lang-core/src/parser/prompt.ts`), and its output is byte-identical on lang-core's shared fixture.
+- The conformance fixtures in `crates/genui-lang/tests/fixtures/` are vendored from OpenUI at commit `5d0d1f51`, with their notice in [NOTICE.md](crates/genui-lang/tests/fixtures/NOTICE.md).
+
+genui is not affiliated with Thesys. The crate names `openui` and `openui-lang` belong to other Rust implementations, not this one.
+
+## Install
+
+| Host | Package | Where it comes from |
 | --- | --- | --- |
-| [`crates/genui-lang`](crates/genui-lang) | Parser, validator, evaluator, edit-mode merge, system prompt generator | crates.io |
-| [`crates/genui-ffi`](crates/genui-ffi) | C ABI over `genui-lang` (`include/genui.h`), JSON in and out. Builds as a static library, an `rlib`, and a WebAssembly module | crates.io |
-| [`bindings/swift`](bindings/swift) | Swift package over the C ABI (`GenuiFFI.xcframework`), macOS and iOS | Not yet |
-| [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri | Not yet (`private` in `package.json`) |
+| Rust, Tauri backend | `genui-lang` | crates.io |
+| C, C++, anything with a C FFI | `genui-ffi` + `genui.h` | crates.io |
+| Swift (SwiftUI, AppKit, UIKit) | `bindings/swift` | Build from a checkout |
+| Node, browser, Deno | `bindings/typescript` | Build from a checkout |
 
-Pick a binding:
+Only the two Rust crates are published. The Swift package and the npm package are not on a registry yet, so both are built from a clone of this repository.
 
-| Host | Use |
-| --- | --- |
-| Rust, Tauri backend | `genui-lang` directly. A Tauri app sends the JSON to its webview and can type it with `bindings/typescript/src/types.ts`. |
-| Swift (SwiftUI, AppKit, UIKit) | `bindings/swift` |
-| C, C++, any language with a C FFI | `genui-ffi` and `genui.h` |
-| Node, browser, Deno | `bindings/typescript` with `genui_ffi.wasm` |
-| A webview whose CSP forbids WebAssembly (Joan) | Call `genui-lang` from Rust. Compiling wasm needs `'wasm-unsafe-eval'`. |
+### Rust
 
-Documentation: [docs/](docs/README.md) (architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, WebAssembly, testing).
+Requires Rust 1.82 or later.
 
-## Safety model
+```bash
+cargo add genui-lang
+cargo add serde_json --features preserve_order
+```
 
-Model output is untrusted, so the core is built to be boring:
+`preserve_order` matters: positional arguments map to props by the schema's key order. Cargo unifies features, so it is on for every `serde_json` in your build either way; listing it keeps that visible.
 
-- No I/O, no network, no threads, no `unsafe` outside the C boundary. The WebAssembly module imports nothing at all (a test checks this), so it has no means to reach anything outside its own memory.
-- Actions (`@ToAssistant`, `@OpenUrl`, `@Set`, custom actions) come back as data. genui never runs them. `Query` and `Mutation` never fetch: references read their defaults.
-- Every input is bounded: 512 KiB of source, 4096 statements, 96 levels of nesting, 200,000 evaluation steps (copying a reused value costs its size, a string one step per 64 bytes), 10,000 array items, 1 MiB per string, 128 levels of evaluation. Every limit gives an error entry. All `$state` defaults of a reply share one budget.
-- The `pattern` validation rule uses `regex` (linear time) after translating ECMAScript syntax. A pattern whose meaning could differ from JavaScript's comes back `unchecked`, never valid.
+<details>
+<summary>Pinned to Rust 1.82?</summary>
 
-## Quick look
+genui's own code builds on 1.82, but a fresh lock resolves `indexmap` 2.14, which needs 1.85. Pin it in your own lock:
 
-Rust:
+```bash
+cargo update -p indexmap --precise 2.7.1
+```
+
+</details>
+
+### Swift
+
+Requires Xcode 16 or later (Swift tools 6.0), macOS 13 or iOS 16, and Rust with the Apple targets. The package wraps a static library that you build once from a checkout.
+
+```bash
+git clone https://github.com/whit3rabbit/genui
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cd genui/bindings/swift && ./build-xcframework.sh
+```
+
+Then add it as a path dependency. The package identity is the folder name, `swift`, not `Genui`:
+
+```swift
+dependencies: [
+    .package(path: "../genui/bindings/swift"),
+],
+targets: [
+    .target(name: "App", dependencies: [.product(name: "Genui", package: "swift")]),
+]
+```
+
+Re-run `build-xcframework.sh` after every update of the checkout. For iOS slices, also add `aarch64-apple-ios` and `aarch64-apple-ios-sim`; they build only when both are installed, and have not been tested yet ([SWIFT.md](docs/SWIFT.md)).
+
+### TypeScript
+
+Requires Node 22.18 or later (it runs the package's `.ts` files directly) or a bundler that compiles TypeScript, plus Rust with the `wasm32-unknown-unknown` target.
+
+```bash
+git clone https://github.com/whit3rabbit/genui
+rustup target add wasm32-unknown-unknown
+cd genui/bindings/typescript && npm run build:wasm
+```
+
+Then, in your app:
+
+```bash
+npm install ../genui/bindings/typescript
+```
+
+`npm install <path>` makes a symlink, which Node needs: it refuses to strip types under `node_modules`. If you type-check with `tsc`, enable `allowImportingTsExtensions` and add `esnext.disposable` to `lib` ([TYPESCRIPT.md](docs/TYPESCRIPT.md)).
+
+## Usage
+
+Every binding takes the same input, an OpenUI library spec: `root`, `components` with signatures, `schema.$defs`, and optional `functions` and `actions`. A complete example is [the fixture library](crates/genui-lang/tests/fixtures/1.0/library.json), and every field is described in [API.md](docs/API.md).
+
+The loop is the same everywhere. Load the library once, generate the system prompt, then for each model reply push chunks into a stream and draw each frame.
+
+### Rust
 
 ```rust
 use genui_lang::{Library, NoHost, Stream};
 
-let lib = Library::from_json(&std::fs::read_to_string("library.json")?)?;
-let mut stream = Stream::new();
-for chunk in model_reply_chunks {
-    stream.push(&chunk);
-    let frame = stream.render(&lib, &NoHost); // frame.root is the tree to draw
-}
-let done = stream.finish(&lib, &NoHost);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let text = std::fs::read_to_string("library.json")?;
+    let lib = Library::from_json(&text)?;
 
-let spec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("library.json")?)?;
-let prompt = genui_lang::system_prompt(&spec, &serde_json::json!({ "bindings": true }))?;
+    // Send this as the system prompt.
+    let spec: serde_json::Value = serde_json::from_str(&text)?;
+    let prompt = genui_lang::system_prompt(&spec, &serde_json::json!({ "bindings": true }))?;
+
+    // One Stream per model reply.
+    let mut stream = Stream::new();
+    for chunk in ["root = Stack([Te", "xt(\"Hel", "lo\")])"] {
+        stream.push(chunk);
+        let frame = stream.render(&lib, &NoHost); // frame.root is the tree to draw
+    }
+    let done = stream.finish(&lib, &NoHost);
+    Ok(())
+}
 ```
 
-Swift:
+For a Tauri app, run this in the backend and emit the JSON to the webview, typed there with `bindings/typescript/src/types.ts` ([RUST.md](docs/RUST.md)).
+
+### Swift
 
 ```swift
 import Genui
 
-let lib = try GenuiLibrary(specJSON: libraryJSON)
-let stream = try lib.makeStream()
-try stream.push(chunk)
-let frame = try stream.render()        // frame.root: JSONValue
+let lib = try GenuiLibrary(specJSON: libraryJSON)        // share across threads
+let system = try lib.prompt(optionsJSON: #"{"bindings": true}"#)
+
+let stream = try lib.makeStream()                         // one task at a time
+for try await chunk in reply {
+    try stream.push(chunk)
+    draw(try stream.render().root)                        // root: JSONValue
+}
 let done = try stream.finish()
 ```
 
-TypeScript:
+### TypeScript
 
 ```ts
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { loadGenui } from "genui";
 
-const genui = await loadGenui(await fetch("genui_ffi.wasm").then((r) => r.arrayBuffer()));
-const lib = genui.library(librarySpec);
+const require = createRequire(import.meta.url);
+const genui = await loadGenui(await readFile(require.resolve("genui/genui_ffi.wasm")));
+
+const lib = genui.library(librarySpec);                  // object or JSON text
+const system = lib.prompt({ bindings: true });
 const stream = lib.stream();
-stream.push(chunk);
-const frame = stream.render();         // frame.root: Json
-stream.free();
-lib.free();
+try {
+  for await (const chunk of reply) {
+    stream.push(chunk);
+    draw(stream.render().root);                          // root: Json
+  }
+  const done = stream.finish();
+} finally {
+  stream.free();
+  lib.free();
+}
 ```
 
-The library file is OpenUI's library spec: `root`, `components` with signatures, `schema.$defs`, and optional `functions` and `actions`. The same file drives validation and the prompt.
+In a browser, fetch or `compileStreaming` the `.wasm` file instead, ideally inside a Web Worker. Compiling WebAssembly needs `'wasm-unsafe-eval'` in the page's CSP. Where the CSP forbids it, parse on the server and send the JSON ([TYPESCRIPT.md](docs/TYPESCRIPT.md)).
 
-## The JSON a render returns
+### The JSON a render returns
 
 ```json
 {
@@ -105,11 +202,32 @@ The library file is OpenUI's library spec: `root`, `components` with signatures,
 }
 ```
 
-A component is `{ type, props }`, an action prop `{ actions: [{ action, args }] }`, a bound prop `{ "$binding": "$name" }`. Errors follow the spec's section 8.3: match on `code`, show nothing from `message` or `hint` (they are written for the model). Full shapes: [`bindings/typescript/src/types.ts`](bindings/typescript/src/types.ts) and [`bindings/swift/Sources/Genui/Types.swift`](bindings/swift/Sources/Genui/Types.swift).
+A component is `{ type, props }`, an action prop `{ actions: [{ action, args }] }`, a bound prop `{ "$binding": "$name" }`. Errors follow the spec's section 8.3. Match on `code`, and show nothing from `message` or `hint` to the user: they are written for the model. Full shapes are in [`types.ts`](bindings/typescript/src/types.ts) and [`Types.swift`](bindings/swift/Sources/Genui/Types.swift).
+
+## Safety model
+
+Model output is untrusted, so the core is built to be boring:
+
+- No I/O, no network, no threads, no `unsafe` outside the C boundary. The WebAssembly module imports nothing at all (a test checks this), so it has no means to reach anything outside its own memory.
+- Actions (`@ToAssistant`, `@OpenUrl`, `@Set`, custom actions) come back as data. genui never runs them. `Query` and `Mutation` never fetch: references read their defaults.
+- Every input is bounded: 512 KiB of source, 4096 statements, 96 levels of nesting, 200,000 evaluation steps (copying a reused value costs its size, a string one step per 64 bytes), 10,000 array items, 1 MiB per string, 128 levels of evaluation. Every limit gives an error entry. All `$state` defaults of a reply share one budget.
+- The `pattern` validation rule uses `regex` (linear time) after translating ECMAScript syntax. A pattern whose meaning could differ from JavaScript's comes back `unchecked`, never valid.
+
+The step budget counts work, not time. The WebAssembly build is many times slower than native, so a browser host that needs a time limit should run genui in a Worker it can terminate ([WASM.md](docs/WASM.md)).
+
+## What is in the repository
+
+| Path | What it is |
+| --- | --- |
+| [`crates/genui-lang`](crates/genui-lang) | Parser, validator, evaluator, edit-mode merge, system prompt generator |
+| [`crates/genui-ffi`](crates/genui-ffi) | C ABI over `genui-lang` ([`genui.h`](crates/genui-ffi/include/genui.h)), JSON in and out. Builds as a static library, an `rlib`, and a WebAssembly module |
+| [`bindings/swift`](bindings/swift) | Swift package over the C ABI (`GenuiFFI.xcframework`), macOS and iOS |
+| [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri |
+| [`docs/`](docs/README.md) | Architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, WebAssembly, testing |
 
 ## Conformance
 
-`crates/genui-lang/tests/fixtures/1.0` is OpenUI's conformance suite, vendored with its MIT notice.
+`crates/genui-lang/tests/fixtures/1.0` is OpenUI's conformance suite.
 
 | Check | Status |
 | --- | --- |
@@ -119,6 +237,15 @@ A component is `{ type, props }`, an action prop `{ actions: [{ action, args }] 
 | System prompt vs lang-core | Byte-identical on swift-lang's shared fixture, from Rust, Swift, and WebAssembly |
 | Every prefix of every fixture, streamed | Renders without panicking |
 | Random inputs (`tests/random.rs`) | 3000 per test run, 100,000 in CI, 500,000 passed once in release |
+
+Passing level 1 means the parser and evaluator agree with the spec's fixtures. It says nothing about level 2 behaviour (actions), which no suite here runs yet.
+
+## Not done
+
+- Level 2 conformance (an action runner).
+- Host callbacks for custom library functions over the C ABI. Rust hosts implement `Host`. C, Swift and WebAssembly hosts get `null` and a `runtime-error` entry.
+- Distribution of the bindings: a prebuilt xcframework zip for Swift Package Manager, and an npm package with the wasm.
+- Constrained decoding (`genui-grammar`).
 
 ## Develop
 
@@ -134,12 +261,7 @@ cd bindings/typescript && npm test             # builds genui_ffi.wasm, runs nod
 cd bindings/swift && ./build-xcframework.sh && swift test
 ```
 
-Requirements:
-- The C test (`genui-ffi/tests/c_smoke.rs`) needs a C compiler (`cc` or `$CC`).
-- The TypeScript binding needs the `wasm32-unknown-unknown` Rust target and Node 22.18 or later, which runs `.ts` files directly.
-- The Swift package needs Xcode 16 or later, plus the `aarch64-apple-darwin` and `x86_64-apple-darwin` targets. With `aarch64-apple-ios` and `aarch64-apple-ios-sim` installed as well, the xcframework gets iOS slices.
-
-MSRV is 1.82 for genui's own code. The current lock resolves `indexmap` 2.14, which needs 1.85, so the MSRV job pins `indexmap` 2.7.1 before testing.
+The C test (`genui-ffi/tests/c_smoke.rs`) also needs a C compiler (`cc` or `$CC`). Rules for changing the code are in [AGENTS.md](AGENTS.md), and every test suite is described in [TESTING.md](docs/TESTING.md).
 
 ### CI
 
@@ -171,33 +293,25 @@ Repeat with `-j msrv` and `-j typescript`. The `swift` job cannot run under `act
 
 `genui-lang` and `genui-ffi` go to crates.io together, with the same version (`[workspace.package]` and the `genui-lang` entry in `[workspace.dependencies]`). `.github/workflows/publish.yml` runs on a `v*` tag:
 1. The CI checks.
-2. A check that the tag names that version.
-3. `cargo publish` for each crate, through [trusted publishing](https://crates.io/docs/trusted-publishing), so no token is stored.
+2. A check that the tag names that version, and that the tagged commit is on `main`.
+3. `cargo publish` for each crate. Auth is the `CARGO_REGISTRY_TOKEN` secret when it is set, otherwise [trusted publishing](https://crates.io/docs/trusted-publishing).
 
 A version already on crates.io is skipped, so a failed run can be re-run.
 
-crates.io sets up trusted publishing only for a crate that exists, so the first release is by hand:
+crates.io sets up trusted publishing only for a crate that exists, so the first release uses the stored token:
 
-1. `cargo publish -p genui-lang`, then `cargo publish -p genui-ffi`, with an API token that has the `publish-new` scope. Revoke the token afterwards.
-2. On each crate's crates.io settings page, add a trusted publisher: owner `whit3rabbit`, repository `genui`, workflow `publish.yml`, environment `release`.
-3. In the GitHub repository, create the `release` environment with a required reviewer.
+1. In the GitHub repository, create the `release` environment with a required reviewer and a deployment rule for `v*` tags. Store `CARGO_REGISTRY_TOKEN` (an API token with the `publish-new` and `publish-update` scopes) as a secret of that environment, not of the repository.
+2. Tag and push (below). The workflow publishes with the token.
+3. On each crate's crates.io settings page, add a trusted publisher: owner `whit3rabbit`, repository `genui`, workflow `publish.yml`, environment `release`.
+4. Delete the secret and revoke the token. Later releases use trusted publishing.
 
 After that, a release is:
 1. Bump `version` in both places in `Cargo.toml`.
 2. Commit.
-3. `git tag v<version>` and push the tag.
+3. Push `main`, then `git tag v<version>` and push the tag.
 
-The Swift and TypeScript packages are not published by this workflow.
-
-Under `act` the publish job stops at the auth step (act has no OIDC token), which makes it safe to run with a `push` event whose `ref` is `refs/tags/v0.1.0`.
-
-## Not done
-
-- Level 2 conformance (an action runner).
-- Host callbacks for custom library functions over the C ABI. Rust hosts implement `Host`. C, Swift and WebAssembly hosts get `null` and a `runtime-error` entry.
-- Distribution of the bindings: a prebuilt xcframework zip for Swift Package Manager, and an npm package with the wasm.
-- Constrained decoding (`genui-grammar`), planned for TurboSpark.
+The Swift and TypeScript packages are not published by this workflow. Under `act` (with `--secret-file /dev/null`) the publish job stops at the main check or the auth step (act has no OIDC token), which makes it safe to run with a `push` event whose `ref` is `refs/tags/v0.1.0`.
 
 ## License
 
-MIT. The vendored OpenUI fixtures and prompt text are MIT, Thesys Inc. (`crates/genui-lang/tests/fixtures/NOTICE.md`).
+MIT, see [LICENSE](LICENSE). The vendored OpenUI fixtures and prompt text are MIT, Thesys Inc. ([NOTICE.md](crates/genui-lang/tests/fixtures/NOTICE.md)).

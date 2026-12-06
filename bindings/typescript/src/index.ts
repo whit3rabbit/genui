@@ -5,7 +5,7 @@
 // this file uses to pass strings in and out of the module's memory.
 //
 // Works in Node and in browsers. A page with a Content-Security-Policy needs
-// `'wasm-unsafe-eval'` in script-src to compile it; Joan's CSP does not allow that, so Joan
+// `'wasm-unsafe-eval'` in script-src to compile it. A host whose CSP cannot allow that
 // calls genui-lang from Rust and uses only ./types.ts.
 
 import type {

@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
-      # Action commits pinned to the same revisions Joan's CI uses.
+      # Action commits are pinned to full SHAs; the comment names the release.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -48,7 +48,7 @@ jobs:
         run: cargo test --locked --release -p genui-lang --test random
 
   msrv:
-    # rust-version is 1.82 (TurboSpark's floor). The committed lock resolves indexmap 2.14,
+    # rust-version is 1.82 (the MSRV). The committed lock resolves indexmap 2.14,
     # which needs 1.85, so this job pins an older indexmap in its own copy of the lock:
     # it checks genui's code against 1.82, not the lock.
     runs-on: ubuntu-22.04

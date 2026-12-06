@@ -2,10 +2,10 @@ name: Publish
 
 # Publishes genui-lang, then genui-ffi, to crates.io when a version tag is pushed.
 #
-# Trusted publishing: no stored token. The job trades GitHub's OIDC token for a short-lived
-# crates.io token that can only publish the crates configured for this repository and this
-# workflow file. crates.io sets that up only for a crate that already exists, so the FIRST
-# release of each crate is published by hand with an API token (README, "Publishing").
+# Auth: the CARGO_REGISTRY_TOKEN secret when it is set, otherwise trusted publishing (GitHub's
+# OIDC token traded for a short-lived crates.io token). Trusted publishing can be set up only
+# for a crate that already exists, so the first release needs the secret. Once both crates have
+# a trusted publisher on crates.io, delete the secret and revoke the token (README, "Publishing").
 on:
   push:
     tags: ["v*"]
@@ -34,13 +34,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history, so the tag can be checked against main.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
 
-      # Before any token exists: the tag must name the version in Cargo.toml.
+      # Before any token is read: the tag must name the version in Cargo.toml.
       - name: Tag matches the crate versions
         env:
           TAG: ${{ github.ref_name }}
@@ -55,14 +57,35 @@ jobs:
             fi
           done
 
+      # Only a commit already on main is released, never one that exists only on a tag.
+      - name: Tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not on main"
+            exit 1
+          fi
+
+      # Secrets cannot appear in `if:`, so a step reports whether the stored token is set.
+      - name: Choose auth
+        id: mode
+        env:
+          STORED: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -n "$STORED" ]; then
+            echo "stored=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stored=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.mode.outputs.stored != 'true'
         id: auth
 
       # Dependency order. A version already on crates.io is skipped, so a run that failed
       # after the first crate can be re-run. cargo waits until each upload is in the index.
       - name: Publish
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"

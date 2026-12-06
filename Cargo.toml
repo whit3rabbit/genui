@@ -5,7 +5,7 @@ members = ["crates/genui-lang", "crates/genui-ffi"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-# TurboSpark's workspace floor, so both apps can depend on this.
+# MSRV: lets hosts on an older toolchain depend on this.
 rust-version = "1.82"
 license = "MIT"
 repository = "https://github.com/whit3rabbit/genui"

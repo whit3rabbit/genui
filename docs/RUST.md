@@ -317,7 +317,7 @@ What follows:
 
 ### Why parse in Rust
 
-The TypeScript binding compiles a WebAssembly module, which needs `'wasm-unsafe-eval'` in the webview's `script-src`. An app whose CSP leaves it out (Joan's does) cannot use it. Parsing in the Rust backend avoids that, keeps model output out of the webview until it is a checked summary tree, and lets the backend own the stream. The webview only draws JSON and reports clicks.
+The TypeScript binding compiles a WebAssembly module, which needs `'wasm-unsafe-eval'` in the webview's `script-src`. An app whose CSP leaves it out cannot use it. Parsing in the Rust backend avoids that, keeps model output out of the webview until it is a checked summary tree, and lets the backend own the stream. The webview only draws JSON and reports clicks.
 
 The Tauri APIs below (`#[tauri::command]`, `#[tauri::command(async)]`, `State`, `Builder::manage`, `Emitter::emit`, `async_runtime::spawn_blocking`, `listen` and `invoke` in `@tauri-apps/api`, and `OpenerExt::open_url` from `tauri-plugin-opener`) were checked against the Tauri v2 documentation, and the code was type-checked against `tauri` 2.13.0 and `@tauri-apps/api` 2.13.0.
 
