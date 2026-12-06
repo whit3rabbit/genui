@@ -46,7 +46,7 @@ sh build-wasm.sh          # or: npm run build:wasm
 What that means for a consumer:
 - **Node** 22.18 or later runs the `.ts` files directly (type stripping, `engines` in `package.json`). Node refuses to strip types under `node_modules`, so a copy inside `node_modules` will not load. A symlink (what `npm install <path>` and workspaces create) works, because Node resolves it to the real path. Checked with a symlink on Node 22.22.
 - **Bundlers** (Vite, esbuild, webpack with a TS loader) compile the `.ts` like your own code.
-- **`tsc`** type-checks the package's `.ts` files with your settings. It needs `allowImportingTsExtensions` (the sources import `./types.ts`; without it you get TS5097), and `Symbol.dispose` in your `lib` (`esnext.disposable`, or `@types/node` that declares it; without it you get TS2550). Both `moduleResolution: "nodenext"` and `"bundler"` pass. `src/` uses only erasable syntax, so `erasableSyntaxOnly` consumers are fine.
+- **`tsc`** type-checks the package's `.ts` files with your settings. It needs `allowImportingTsExtensions` (the sources import `./types.ts`; without it you get TS5097), and `Symbol.dispose` in your `lib` (`esnext.disposable`, or `@types/node` that declares it; without it you get TS2550). It also needs `dom` in your `lib` for `WebAssembly` and `BufferSource`, even in a Node project with `@types/node` 22 (without it, TS2503 and TS2304). Both `moduleResolution: "nodenext"` and `"bundler"` pass. `src/` uses only erasable syntax, so `erasableSyntaxOnly` consumers are fine.
 
 ## 3. Loading
 

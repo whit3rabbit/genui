@@ -115,7 +115,7 @@ npm install ../genui/bindings/typescript
 
 Every binding takes the same input, an OpenUI library spec: `root`, `components` with signatures, `schema.$defs`, and optional `functions` and `actions`. A complete example is [the fixture library](crates/genui-lang/tests/fixtures/1.0/library.json), and every field is described in [API.md](docs/API.md).
 
-The loop is the same everywhere. Load the library once, generate the system prompt, then for each model reply push chunks into a stream and draw each frame.
+The loop is the same everywhere. Load the library once, generate the system prompt, then for each model reply push chunks into a stream and draw each frame. [docs/INTEGRATING.md](docs/INTEGRATING.md) walks through adding genui to an app, with a tested recipe for each language.
 
 ### Rust
 
