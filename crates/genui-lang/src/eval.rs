@@ -12,7 +12,7 @@ use crate::error::OpenUIError;
 use crate::library::{Library, Param, Slot};
 use crate::number::js_round;
 use crate::parser::{BinOp, Expr, UnOp, BUILTIN_FUNCTIONS};
-use crate::value::{num_json, Element, Step, Value};
+use crate::value::{num_json, string_cost, Element, Step, Value};
 use crate::StateStore;
 
 /// Evaluation steps per render. A program that needs more renders nothing further and
@@ -24,6 +24,8 @@ pub const MAX_STEPS: u64 = 200_000;
 pub const MAX_EVAL_DEPTH: u32 = 128;
 /// Longest array evaluation may build (`@Each`, pluck, literals).
 pub const MAX_ARRAY: usize = 10_000;
+/// Longest string an expression may build. Concatenation past it is a runtime error.
+pub const MAX_STRING_BYTES: usize = 1 << 20;
 
 /// What the host supplies: implementations of the library's custom functions.
 pub trait Host {
@@ -57,6 +59,9 @@ pub struct Evaluator<'a> {
     cycles: usize,
     steps: u64,
     limit_hit: bool,
+    /// Limits already reported that do not halt evaluation (array and string size), so a
+    /// loop that meets one 10,000 times adds one error, not 10,000.
+    reported: Vec<&'static str>,
     depth: u32,
     /// Summarizing a `@Set` value: a `@Set` inside it shows null instead of recursing.
     in_set_value: bool,
@@ -85,12 +90,29 @@ impl<'a> Evaluator<'a> {
             cycles: 0,
             steps: 0,
             limit_hit: false,
+            reported: Vec::new(),
             depth: 0,
             in_set_value: false,
             current: None,
             unresolved: BTreeSet::new(),
             errors: Vec::new(),
         }
+    }
+
+    /// Start with `steps` already spent: several evaluators that make up one render (the
+    /// state defaults) share one budget.
+    pub fn with_steps_spent(mut self, steps: u64) -> Self {
+        self.steps = steps;
+        self
+    }
+
+    pub fn steps_spent(&self) -> u64 {
+        self.steps
+    }
+
+    /// A limit stopped this evaluation.
+    pub fn limit_hit(&self) -> bool {
+        self.limit_hit
     }
 
     fn tick(&mut self) -> bool {
@@ -111,6 +133,18 @@ impl<'a> Evaluator<'a> {
     fn stop(&mut self, message: String) {
         if !self.limit_hit {
             self.limit_hit = true;
+            self.errors.push(OpenUIError::runtime(
+                "runtime-error",
+                self.current.clone(),
+                message,
+            ));
+        }
+    }
+
+    /// A size limit that leaves the rest of the evaluation running: reported once per kind.
+    fn size_limit(&mut self, kind: &'static str, message: String) {
+        if !self.reported.contains(&kind) {
+            self.reported.push(kind);
             self.errors.push(OpenUIError::runtime(
                 "runtime-error",
                 self.current.clone(),
@@ -230,7 +264,14 @@ impl<'a> Evaluator<'a> {
             Expr::Null => Value::Null,
             Expr::Bool(b) => Value::Bool(*b),
             Expr::Num(n) => Value::Num(*n),
-            Expr::Str(s) => Value::Str(s.clone()),
+            // A literal inside `@Each` is copied once per item, so its length is charged.
+            Expr::Str(s) => {
+                if self.charge(string_cost(s.len())) {
+                    Value::Str(s.clone())
+                } else {
+                    Value::Null
+                }
+            }
             Expr::Array(items) => Value::Array(self.array(items)),
             Expr::Object(entries) => Value::Object(
                 entries
@@ -289,6 +330,10 @@ impl<'a> Evaluator<'a> {
                 continue;
             }
             if out.len() >= MAX_ARRAY {
+                self.size_limit(
+                    "array",
+                    format!("an array passed {MAX_ARRAY} items; the rest is left out"),
+                );
                 break;
             }
             out.push(v);
@@ -321,7 +366,19 @@ impl<'a> Evaluator<'a> {
                             v.to_js_string()
                         }
                     };
-                    Value::Str(s(&a) + &s(&b))
+                    let (a, b) = (s(&a), s(&b));
+                    let len = a.len() + b.len();
+                    if len > MAX_STRING_BYTES {
+                        self.size_limit(
+                            "string",
+                            format!("a string grew past {MAX_STRING_BYTES} bytes"),
+                        );
+                        return Value::Null;
+                    }
+                    if !self.charge(string_cost(len)) {
+                        return Value::Null;
+                    }
+                    Value::Str(a + &b)
                 } else {
                     num(a.to_number() + b.to_number())
                 }
@@ -443,6 +500,8 @@ impl<'a> Evaluator<'a> {
                 return Value::Null;
             };
             return match self.host.call_function(name, &params) {
+                // The host's value enters the tree like any other: it costs its size.
+                Ok(v) if !self.charge(v.size_capped(MAX_STEPS)) => Value::Null,
                 Ok(v) => match &f.returns {
                     Some(r) => self.check(v, r).unwrap_or_else(|| {
                         self.runtime_error(format!(
@@ -627,6 +686,12 @@ impl<'a> Evaluator<'a> {
             return Value::Array(Vec::new());
         };
         let var = self.val(var).to_js_string();
+        if items.len() > MAX_ARRAY {
+            self.size_limit(
+                "array",
+                format!("@Each over more than {MAX_ARRAY} items; the rest is left out"),
+            );
+        }
         let mut out = Vec::new();
         for item in items.into_iter().take(MAX_ARRAY) {
             self.locals.push((var.clone(), item));

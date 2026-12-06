@@ -161,6 +161,33 @@ fn stream_refuses_past_the_size_limit() {
 }
 
 #[test]
+fn a_push_after_finish_counts_only_the_new_reply() {
+    let lib = library();
+    let mut s = ptr::null_mut();
+    unsafe { genui_stream_new(lib, &mut s) };
+    let big = vec![b' '; genui_lang::MAX_SOURCE_BYTES - 8];
+    assert_eq!(
+        unsafe { genui_stream_push(s, big.as_ptr(), big.len()) },
+        GENUI_OK
+    );
+    let mut out = ptr::null_mut();
+    assert_eq!(unsafe { genui_stream_finish(s, &mut out) }, GENUI_OK);
+    take(out);
+    // The finished reply is cleared by this push, so it must not count toward the limit.
+    let next = b"root = Stack([])";
+    assert_eq!(
+        unsafe { genui_stream_push(s, next.as_ptr(), next.len()) },
+        GENUI_OK,
+        "{}",
+        last_error()
+    );
+    unsafe {
+        genui_stream_free(s);
+        genui_library_free(lib);
+    }
+}
+
+#[test]
 fn merge_and_validate() {
     let mut out = ptr::null_mut();
     let cur = c("root = Card(\"A\", [t])\nt = Text(\"old\")");

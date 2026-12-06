@@ -337,7 +337,14 @@ pub unsafe extern "C" fn genui_stream_push(
             return Err(invalid("bytes must not be null when len > 0"));
         }
         let chunk = std::slice::from_raw_parts(bytes, len);
-        let total = s.stream.text().len() + s.pending.len() + len;
+        // A push after finish starts a new reply (Stream::push resets), so the finished
+        // text does not count toward the new one's limit.
+        let kept = if s.stream.is_finished() {
+            0
+        } else {
+            s.stream.text().len()
+        };
+        let total = kept + s.pending.len() + len;
         if total > MAX_SOURCE_BYTES {
             return Err((
                 GENUI_ERR_LIMIT,

@@ -9,7 +9,7 @@ use crate::error::OpenUIError;
 use crate::eval::{Evaluator, Host, Mode};
 use crate::lexer::lex;
 use crate::library::Library;
-use crate::parser::{parse_statement, split, Expr};
+use crate::parser::{parse_statement_checked, split, Expr};
 use crate::prepare::prepare;
 use crate::value::Value;
 use crate::StateStore;
@@ -82,8 +82,22 @@ impl Document {
         doc.incomplete = raws.last().is_some_and(|r| r.needed_closing);
 
         for raw in &raws {
-            let Some((name, expr)) = parse_statement(raw) else {
-                continue;
+            let (name, expr) = match parse_statement_checked(raw) {
+                Ok(parsed) => parsed,
+                // Nested past parser::MAX_DEPTH: dropped, and said so (a syntax error is
+                // dropped silently, as before).
+                Err(Some(name)) => {
+                    doc.errors.push(OpenUIError::parser(
+                        "limit-exceeded",
+                        Some(name),
+                        format!(
+                            "the statement nests deeper than {} levels and was left out",
+                            crate::parser::MAX_DEPTH
+                        ),
+                    ));
+                    continue;
+                }
+                Err(None) => continue,
             };
             // A pending statement that needed implicit closing never replaces a completed one.
             if !raw.completed
@@ -145,13 +159,41 @@ impl Document {
     }
 
     /// State defaults (section 5.1), evaluated once in program order, plus every undeclared
-    /// `$name` as null.
+    /// `$name` as null. See [`Document::initial_state_report`] for the error a limit gives.
     pub fn initial_state(&self, lib: &Library, host: &dyn Host) -> StateStore {
+        self.initial_state_report(lib, host).0
+    }
+
+    /// As [`Document::initial_state`], plus the error when the defaults ran out of budget.
+    /// All defaults share one `eval::MAX_STEPS` budget (separate from the render's), so a
+    /// program cannot multiply its work by declaring many expensive defaults. Defaults past
+    /// the budget are null. Other errors met while evaluating defaults are not reported: the
+    /// render reports them where the value is used.
+    pub fn initial_state_report(
+        &self,
+        lib: &Library,
+        host: &dyn Host,
+    ) -> (StateStore, Vec<OpenUIError>) {
         let mut store = StateStore::new();
+        let mut spent = 0;
+        let mut errors = Vec::new();
         for s in self.stmts.values().filter(|s| s.kind == Kind::State) {
             let v = {
-                let mut ev = Evaluator::new(self, lib, &store, host, Mode::Default);
-                ev.val(&s.expr)
+                let mut ev =
+                    Evaluator::new(self, lib, &store, host, Mode::Default).with_steps_spent(spent);
+                let v = ev.val(&s.expr);
+                spent = ev.steps_spent();
+                if ev.limit_hit() && errors.is_empty() {
+                    errors.push(OpenUIError::runtime(
+                        "runtime-error",
+                        Some(s.name.clone()),
+                        format!(
+                            "state defaults stopped after {} steps; later defaults are null",
+                            crate::eval::MAX_STEPS
+                        ),
+                    ));
+                }
+                v
             };
             store.insert(s.name.clone(), v);
         }
@@ -160,7 +202,7 @@ impl Document {
         for n in r.states {
             store.entry(n).or_insert(Value::Null);
         }
-        store
+        (store, errors)
     }
 
     /// Like `initial_state`, keeping every value of `previous` (section 5.1: parsing again

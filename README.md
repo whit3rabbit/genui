@@ -39,7 +39,7 @@ Model output is untrusted, so the core is built to be boring:
 
 - No I/O, no network, no threads, no `unsafe` outside the C boundary. The WebAssembly module imports nothing at all (a test checks this), so it has no means to reach anything outside its own memory.
 - Actions (`@ToAssistant`, `@OpenUrl`, `@Set`, custom actions) come back as data. genui never runs them. `Query` and `Mutation` never fetch: references read their defaults.
-- Every input is bounded: 512 KiB of source, 4096 statements, 96 levels of nesting, 200,000 evaluation steps (copying a reused value costs its size), 10,000 array items, 128 levels of evaluation. Most limits give an error entry. Known exceptions are listed under "Known issues" below.
+- Every input is bounded: 512 KiB of source, 4096 statements, 96 levels of nesting, 200,000 evaluation steps (copying a reused value costs its size, a string one step per 64 bytes), 10,000 array items, 1 MiB per string, 128 levels of evaluation. Every limit gives an error entry. All `$state` defaults of a reply share one budget.
 - The `pattern` validation rule uses `regex` (linear time) after translating ECMAScript syntax. A pattern whose meaning could differ from JavaScript's comes back `unchecked`, never valid.
 
 ## Quick look
@@ -190,17 +190,6 @@ After that, a release is:
 The Swift and TypeScript packages are not published by this workflow.
 
 Under `act` the publish job stops at the auth step (act has no OIDC token), which makes it safe to run with a `push` event whose `ref` is `refs/tags/v0.1.0`.
-
-## Known issues
-
-Found while writing `docs/` (2026-12-06), confirmed, not fixed yet:
-
-- **Value size is not budgeted.** `+` on strings costs one step whatever the length, and `size_capped` counts a string as one node. A 341-byte reply renders a 16 MiB string; about 30 doublings exhaust memory, which aborts a native host and traps the WebAssembly module.
-- **The step budget is per `$state` default.** `Document::initial_state` gives each default its own 200,000 steps, so many expensive defaults multiply the work (200 defaults ran 2 million steps without an error).
-- **Silent limits.** Arrays past 10,000 items are cut, and a statement nested past 96 levels is dropped, both without an error entry.
-- **`genui_stream_push` after `finish`** counts the finished reply toward the 512 KiB limit before the reset, so a valid new chunk can fail with `GENUI_ERR_LIMIT`.
-- **`genui_alloc` promises alignment 1**, but out-parameter slots are written as pointers. Correct in practice (the allocator returns 8-aligned blocks), undefined behaviour in principle.
-- **The TypeScript wrapper** does not convert pointers with `>>> 0`, so it would fail once the module's memory passes 2 GiB.
 
 ## Not done
 

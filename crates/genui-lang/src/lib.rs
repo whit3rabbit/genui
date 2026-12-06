@@ -52,8 +52,10 @@ pub type StateStore = indexmap::IndexMap<String, Value>;
 /// Parse and render in one call, with state defaults.
 pub fn render(text: &str, lib: &Library, final_: bool, host: &dyn Host) -> (Rendered, StateStore) {
     let doc = Document::parse(text, lib, final_);
-    let state = doc.initial_state(lib, host);
-    (doc.render(lib, &state, host), state)
+    let (state, default_errors) = doc.initial_state_report(lib, host);
+    let mut r = doc.render(lib, &state, host);
+    r.errors.extend(default_errors);
+    (r, state)
 }
 
 /// A streamed reply (section 4). Each render re-parses the whole buffer, so the result at the
@@ -87,6 +89,12 @@ impl Stream {
         &self.buf
     }
 
+    /// `finish` was called and no chunk has arrived since: the next `push` starts a new
+    /// reply, clearing the text and all state, user input included.
+    pub fn is_finished(&self) -> bool {
+        self.ended
+    }
+
     /// Render the text so far.
     pub fn render(&mut self, lib: &Library, host: &dyn Host) -> Rendered {
         self.render_with(lib, host, false)
@@ -113,13 +121,14 @@ impl Stream {
         let doc = Document::parse(&self.buf, lib, final_);
         // Defaults from a truncated statement are replaced when the full one arrives, so
         // only values the user set are carried over. Until then they all come from defaults.
-        let mut state = doc.initial_state(lib, host);
+        let (mut state, default_errors) = doc.initial_state_report(lib, host);
         for k in &self.user {
             if let Some(v) = self.state.get(k) {
                 state.insert(k.clone(), v.clone());
             }
         }
-        let r = doc.render(lib, &state, host);
+        let mut r = doc.render(lib, &state, host);
+        r.errors.extend(default_errors);
         self.state = state;
         r
     }

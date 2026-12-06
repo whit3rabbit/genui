@@ -90,30 +90,31 @@ A push after `finish` starts a new reply: buffer, state and user-set names are c
 
 ## Limits and the evaluation budget
 
-Every limit produces an error entry, never a hang or a panic (AGENTS.md invariant 2). `tests/limits.rs` covers the source size, the step budget, nesting, reference fan-out, long reference chains (on a 2 MiB stack) and a `@Set` that contains itself.
+Every limit produces an error entry, never a hang or a panic (AGENTS.md invariant 2). `tests/limits.rs` covers the source size, the step budget, nesting, reference fan-out, long reference chains (on a 2 MiB stack), a `@Set` that contains itself, string doubling, a long literal repeated by `@Each`, many `$state` defaults, and an array past 10,000 items.
 
 | Constant | Value | Checked at | When hit |
 | --- | --- | --- | --- |
-| `document::MAX_SOURCE_BYTES` | 512 KiB | `Document::parse` (`document.rs:71`); `genui_stream_push` before appending (`ffi lib.rs:340`); `genui_merge` (`ffi lib.rs:427`) | Fatal `limit-exceeded`, root null. Over the C ABI a push returns `GENUI_ERR_LIMIT` and the chunk is not added. |
-| `document::MAX_STATEMENTS` | 4096 | `Document::parse` (`document.rs:111`) | Fatal `limit-exceeded`. |
-| `parser::MAX_DEPTH` | 96 | `Parser::expr` (`parser.rs:245`) | The statement does not parse and is skipped. |
-| `eval::MAX_STEPS` | 200,000 | `Evaluator::charge` (`eval.rs:101`) | One `runtime-error`; everything after evaluates to null. |
-| `eval::MAX_EVAL_DEPTH` | 128 | `Evaluator::eval` (`eval.rs:212`) | Same `runtime-error`; that value is null. |
-| `eval::MAX_ARRAY` | 10,000 | `Evaluator::array` (`eval.rs:291`), `Evaluator::each` (`eval.rs:631`) | The array stops growing. No error entry is added (see the note below). |
+| `document::MAX_SOURCE_BYTES` | 512 KiB | `Document::parse` (`document.rs:71`); `genui_stream_push` before appending (`ffi lib.rs:348`; after `finish` only the new reply counts); `genui_merge` (`ffi lib.rs:434`) | Fatal `limit-exceeded`, root null. Over the C ABI a push returns `GENUI_ERR_LIMIT` and the chunk is not added. |
+| `document::MAX_STATEMENTS` | 4096 | `Document::parse` (`document.rs:125`) | Fatal `limit-exceeded`. |
+| `parser::MAX_DEPTH` | 96 | `Parser::expr` and `Parser::unary` (`parser.rs:260`, `parser.rs:324`) | The statement is skipped, with a `limit-exceeded` entry naming it (`document.rs:91`). |
+| `eval::MAX_STEPS` | 200,000 | `Evaluator::charge` (`eval.rs:123`) | One `runtime-error`; everything after evaluates to null. |
+| `eval::MAX_EVAL_DEPTH` | 128 | `Evaluator::eval` (`eval.rs:246`) | Same `runtime-error`; that value is null. |
+| `eval::MAX_ARRAY` | 10,000 | `Evaluator::array` (`eval.rs:333`), `Evaluator::each` (`eval.rs:690`) | The array stops growing, with one `runtime-error` (`Evaluator::size_limit`, `eval.rs:145`). Evaluation goes on. |
+| `eval::MAX_STRING_BYTES` | 1 MiB | string `+` (`eval.rs:371`) | That string is null, with one `runtime-error`. Evaluation goes on. |
 | `rules::MAX_PATTERN_LEN` | 1024 chars | `pattern_matches` (`rules.rs:164`) | `Validation::Unchecked`. |
 | `rules::MAX_PATTERN_PROGRAM` | 1 MiB | `RegexBuilder::size_limit` and `dfa_size_limit` (`rules.rs:169`), plus `nest_limit(64)` | Build fails, `Unchecked`. |
 
 How the budget is charged:
 
-- **One step per expression node.** `eval_inner` calls `tick` first (`eval.rs:226`).
-- **Copies cost their size.** A memoized statement value or an `@Each` loop variable is handed out through `Evaluator::copied` (`eval.rs:182`), which charges `Value::size_capped(left)` (`value.rs:64`) before cloning. `size_capped` counts nodes and stops counting at the remaining budget, so sizing a huge value is itself bounded and a value that does not fit is never cloned (it reads as null). This is what keeps `b = [a, a, a, ...]`, `c = [b, b, b, ...]` linear instead of exponential.
-- **Memo.** A `Value` statement is evaluated once per `Evaluator` and memoized (`eval.rs:165`), unless evaluating it met a cycle, because such a value depends on where it was reached from.
+- **One step per expression node.** `eval_inner` calls `tick` first (`eval.rs:259`).
+- **Strings cost their length.** A string literal and the result of string `+` cost one step per 64 bytes (`value::string_cost`, `value.rs:67`), on top of the node's own step.
+- **Copies cost their size.** A memoized statement value, an `@Each` loop variable or a host function's result is charged before it is handed out: `Evaluator::copied` (`eval.rs:216`) charges `Value::size_capped(left)` (`value.rs:75`) before cloning. `size_capped` counts nodes plus a string's length cost, and stops counting at the remaining budget, so sizing a huge value is itself bounded and a value that does not fit is never cloned (it reads as null). This is what keeps `b = [a, a, a, ...]`, `c = [b, b, b, ...]` linear instead of exponential.
+- **Memo.** A `Value` statement is evaluated once per `Evaluator` and memoized (`eval.rs:207`), unless evaluating it met a cycle, because such a value depends on where it was reached from.
 - **Depth across statements.** `MAX_EVAL_DEPTH` counts `eval` nesting through references too, so a chain of 4000 statements each wrapping the next stops at 128 levels instead of overflowing the host's stack.
-- **`@Set` inside its own value.** Summarizing a `Set` step evaluates its value, which may contain the same button and so the same `Set`. `in_set_value` (`eval.rs:61`, `eval.rs:699`) makes a nested `Set` summarize its value as null.
-- **`@Each` stops early** once the limit is hit (`limit_hit`, `eval.rs:638`).
-- **The budget is per `Evaluator`, not per render.** `Document::render` uses one evaluator, but `initial_state` creates a new one for each `$name` default (`document.rs:153`), each with its own 200,000 steps and an empty memo.
-
-Two things the budget does not measure, as of this writing: string length (`size_capped` counts a string as one node, and `+` concatenation costs one step whatever the length), and the `MAX_ARRAY` cut-off, which is silent. Treat both as open issues, not as design.
+- **`@Set` inside its own value.** Summarizing a `Set` step evaluates its value, which may contain the same button and so the same `Set`. `in_set_value` (`eval.rs:67`, `eval.rs:764`) makes a nested `Set` summarize its value as null.
+- **`@Each` stops early** once the limit is hit (`limit_hit`, `eval.rs:703`).
+- **`$state` defaults share one budget.** `Document::initial_state_report` (`document.rs:172`) creates an evaluator per default, each with an empty memo, but passes the steps spent along (`with_steps_spent`), so all defaults together get 200,000 steps. Once it runs out, later defaults are null and one `runtime-error` names the default where it stopped. `Document::render` then has its own 200,000 steps.
+- **Size limits do not stop evaluation.** `MAX_ARRAY` and `MAX_STRING_BYTES` report once per kind and leave `limit_hit` unset, so one long list does not empty every later `@Each`.
 
 ## The Library
 

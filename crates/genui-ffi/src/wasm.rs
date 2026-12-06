@@ -12,14 +12,19 @@
 use std::alloc::{alloc, dealloc, Layout};
 use std::ptr::NonNull;
 
-/// `len` bytes, alignment 1, uninitialised. Null when the allocation fails. A zero length
+/// Alignment of every buffer from [`genui_alloc`]. Out-parameter slots are written as
+/// pointers, so a buffer must be at least pointer-aligned; 8 also covers a 64-bit host
+/// reading a slot as `u64`.
+const ALIGN: usize = 8;
+
+/// `len` bytes, aligned to 8, uninitialised. Null when the allocation fails. A zero length
 /// gives a dangling non-null pointer that must not be read and is a no-op to free.
 #[no_mangle]
 pub extern "C" fn genui_alloc(len: usize) -> *mut u8 {
     if len == 0 {
-        return NonNull::dangling().as_ptr();
+        return NonNull::<u64>::dangling().as_ptr().cast();
     }
-    match Layout::from_size_align(len, 1) {
+    match Layout::from_size_align(len, ALIGN) {
         // SAFETY: the layout has a non-zero size.
         Ok(layout) => unsafe { alloc(layout) },
         Err(_) => std::ptr::null_mut(),
@@ -35,7 +40,7 @@ pub unsafe extern "C" fn genui_dealloc(ptr: *mut u8, len: usize) {
     if len == 0 || ptr.is_null() {
         return;
     }
-    if let Ok(layout) = Layout::from_size_align(len, 1) {
+    if let Ok(layout) = Layout::from_size_align(len, ALIGN) {
         dealloc(ptr, layout);
     }
 }

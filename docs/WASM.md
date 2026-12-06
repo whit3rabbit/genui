@@ -116,13 +116,13 @@ Call `genui_abi_version()` once after instantiating and refuse to continue unles
 
 ### `genui_alloc` and `genui_dealloc`
 
-- `genui_alloc(len)` returns a pointer to `len` uninitialised bytes, alignment 1.
+- `genui_alloc(len)` returns a pointer to `len` uninitialised bytes, aligned to 8.
 - It returns `0` (null) when the allocation fails, including any `len` above `0x7fffffff` (Rust's `Layout` refuses sizes over `isize::MAX`). Measured: `genui_alloc(0x80000000)` and `genui_alloc(0xffffffff)` both return 0.
 - `genui_alloc(0)` returns a dangling non-null pointer (measured: `1`). Do not read or write through it. Freeing it is a no-op.
 - `genui_dealloc(ptr, len)` frees a buffer from `genui_alloc`. It must get the **same `len`** that was allocated. `len == 0` or `ptr == 0` is a no-op.
 - Neither function touches the last-error slot, so allocating a buffer to read an error (below) does not clear it.
 
-Alignment 1 is the contract. In practice the allocator (Rust std's `dlmalloc` on this target) returned pointers that were multiples of 8 for every size tried (1 to 70,000 bytes), so 4-byte out slots were aligned. That is an observation, not a guarantee.
+Alignment 8 is the contract, so a buffer can hold a pointer-sized out slot. Before 2026-12-06 it was 1; the allocator (Rust std's `dlmalloc` on this target) returned multiples of 8 anyway for every size tried, so older modules worked in practice.
 
 ### Passing a C string
 
@@ -195,16 +195,15 @@ JavaScript receives `i32` results as signed numbers. A pointer at or above 2 GiB
 What a host should still limit:
 
 - **Memory.** The module declares no maximum, so it may grow to the wasm32 limit of 4 GiB if the engine allows it. A host cannot add a maximum to a memory the module defines itself, so the cap has to come from the engine: in wasmtime, `StoreLimitsBuilder::memory_size` with `Store::limiter`. In a browser or Node there is no per-instance cap; isolate the module in a Worker you can terminate. When growth is refused, `genui_alloc` returns 0, but an allocation inside a call goes to Rust's allocation-error handler, which aborts (a trap). That last part follows from Rust's defaults and was not run here.
-- **Time.** The evaluation budget bounds the work in steps, not in wall-clock time, and the wasm build can be far slower than native when it grows memory. Measured with a 20-statement program in which each statement uses the previous one twice and the first is a 1,000-character string (22 lines, 1,485 bytes of input; the budget stops it with a `runtime-error` entry):
+- **Time.** The evaluation budget bounds the work in steps, not in wall-clock time, and the wasm build is slower than native. Measured on 2026-12-06 (Apple Silicon, Node 22, `--profile wasm` module, native `rlib` in release) with a program whose first statement is a 1,000-character string and each later statement is `[previous, previous]`; the budget stops every run with a `runtime-error` entry and a 44-byte root:
 
-  | Host | Time | Linear memory after |
+  | Statements | Native | Node 22, wasm |
   | --- | --- | --- |
-  | Native, `genui_render` through the `rlib`, release | 0.26 s | n/a |
-  | Node 22, `--profile wasm` module | 12.4 s | 567 MiB |
-  | Node 22, `--release` module | 14.0 s | 567 MiB |
-  | Node 22, `--release` with `-C link-arg=--initial-memory=1073741824` | 0.18 s | 1,024 MiB |
+  | 20 | 18 ms | 127 ms |
+  | 40 | 43 ms | 631 ms |
+  | 100 | 143 ms | 6.2 s |
 
-  The output was 35 MB of JSON in every case. A CPU profile of the slow run showed 58% of samples in V8's garbage collector and 38% in `dlmalloc`'s system allocator, which is the function that calls `memory.grow`; with enough initial memory the time matched native. The 40-statement version of the same program took 68 s and left 1.68 GiB of memory. So run the module where a call can be abandoned: a Worker with a timeout in JavaScript, epoch interruption or fuel in wasmtime.
+  The wasm time grows faster than the statement count; the cause was not looked into. Before strings were budgeted (2026-12-06) the 20-statement program produced 35 MB of JSON and took 12.4 s in Node (0.26 s native), most of it V8's garbage collector and `memory.grow`, and the 40-statement one took 68 s and 1.68 GiB. So still run the module where a call can be abandoned: a Worker with a timeout in JavaScript, epoch interruption or fuel in wasmtime.
 - **Trust in the bytes.** The module's guarantees hold for a module built from this source. Load it from your own build or a pinned file, and check the import list is empty if you load it from anywhere else.
 
 ## 5. Traps

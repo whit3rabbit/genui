@@ -112,7 +112,8 @@ class Core {
   }
 
   alloc(temps: number[][], len: number): number {
-    const ptr = this.x.genui_alloc(len);
+    // usize comes back as a signed i32: >>> 0 keeps pointers past 2 GiB positive.
+    const ptr = this.x.genui_alloc(len) >>> 0;
     if (ptr === 0) throw new GenuiError(ErrorCode.limit, "genui: out of memory");
     temps.push([ptr, len]);
     return ptr;
@@ -151,10 +152,10 @@ class Core {
 
   check(rc: number): void {
     if (rc === 0) return;
-    const len = this.x.genui_last_error(0, 0);
+    const len = this.x.genui_last_error(0, 0) >>> 0;
     let message = `genui error ${rc}`;
     if (len > 0) {
-      const buf = this.x.genui_alloc(len + 1);
+      const buf = this.x.genui_alloc(len + 1) >>> 0;
       if (buf !== 0) {
         this.x.genui_last_error(buf, len + 1);
         message = decoder.decode(this.bytes().slice(buf, buf + len));

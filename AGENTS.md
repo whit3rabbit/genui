@@ -5,7 +5,7 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeSc
 ## 1. Invariants
 
 1. **Model output is untrusted.** The core does no I/O, starts no threads, and never runs an action or fetches a `Query` or `Mutation`. Actions come back as data. `genui-lang` is `#![forbid(unsafe_code)]`; `unsafe` lives only in `genui-ffi`.
-2. **Every input is bounded, and a limit should be an error, never a hang, a crash or silent truncation.** This is the goal, not yet the state: the README's "Known issues" lists where the code falls short (value size not budgeted, a budget per `$state` default, silent `MAX_ARRAY` and `MAX_DEPTH`). Close those before adding a feature that makes them worse. The constants are `MAX_SOURCE_BYTES`, `MAX_STATEMENTS`, `parser::MAX_DEPTH`, `eval::MAX_STEPS`, `eval::MAX_ARRAY` and `eval::MAX_EVAL_DEPTH`. Copying a value costs its size (`Value::size_capped`), so reusing a statement cannot multiply work for free. A new feature that loops or copies must charge the budget.
+2. **Every input is bounded, and a limit should be an error, never a hang, a crash or silent truncation.** The constants are `MAX_SOURCE_BYTES`, `MAX_STATEMENTS`, `parser::MAX_DEPTH`, `eval::MAX_STEPS`, `eval::MAX_ARRAY`, `eval::MAX_STRING_BYTES` and `eval::MAX_EVAL_DEPTH`. Copying a value costs its size (`Value::size_capped`, which counts a string's length at one step per 64 bytes), so reusing a statement cannot multiply work for free. All `$state` defaults share one budget. A limit that cuts or drops something (`MAX_ARRAY`, `MAX_STRING_BYTES`, `MAX_DEPTH`) still adds an error entry. A new feature that loops or copies must charge the budget.
 3. **Streaming equals parsing.** A stream re-parses the whole buffer on each render, so the finished result is exactly a batch render. Do not add incremental state that could make them differ.
 4. **`unchecked` is never valid.** When a regex pattern's meaning could differ between ECMAScript and Rust's `regex`, the answer is `Validation::Unchecked`. Every binding keeps that as its own case.
 5. **The WebAssembly module imports nothing.** A test fails on any import. Do not add a dependency that pulls in `wasm-bindgen`, `getrandom` or a clock.
@@ -76,8 +76,9 @@ Ownership rules hold everywhere:
 
 ### Core (`crates/genui-lang`)
 
-- **A new `Evaluator` is a fresh 200,000-step budget and an empty memo.** `Document::initial_state` builds one per `$state` default (`document.rs`), which is why many defaults multiply the work. Create evaluators per render, not per statement.
-- **`size_capped` counts nodes, not bytes** (`value.rs`). Anything that grows a string or a value without adding nodes (string `+`) is unbudgeted until it gets its own charge.
+- **A new `Evaluator` is a fresh 200,000-step budget and an empty memo.** Many defaults once multiplied the work this way (200 ran 2 million steps). Where one evaluator per statement is needed, carry the spend along with `with_steps_spent` and `steps_spent`, as `Document::initial_state_report` does.
+- **Anything that grows a value must charge for the growth.** String `+` once cost one step whatever the length, and a 341-byte reply rendered 16 MiB. Charge `string_cost` for new string bytes, and `size_capped` for any value that enters from outside the evaluator (a host function's result).
+- **A size limit must not set `limit_hit`.** `limit_hit` stops every later `@Each`, so cutting one long array would empty the rest of the page. `Evaluator::size_limit` reports once per kind and carries on.
 - **A redefined statement keeps its first position** (`IndexMap::insert`, `document.rs`): last definition wins in value, not in order. `MAX_STATEMENTS` counts distinct names.
 - **`analyze::Checker::check` mirrors `Evaluator::check`.** A schema rule changed in one must change in the other.
 - **`validate` (the field rules) is never called by evaluation**, only by hosts (`rules.rs`).
@@ -89,13 +90,13 @@ Ownership rules hold everywhere:
 
 ### C ABI and WebAssembly (`crates/genui-ffi`)
 
-- **`genui_stream_push` measures the size limit before a finished stream resets**, so a push after a large finished reply can fail with `GENUI_ERR_LIMIT` (`lib.rs`). Fix by resetting first.
+- **A push after `finish` counts only the new reply** toward 512 KiB (`Stream::is_finished`). It once counted the finished text too, so a valid chunk failed with `GENUI_ERR_LIMIT`.
 - **`genui_render` never returns `GENUI_ERR_LIMIT`.** Oversized text is a render with one `limit-exceeded` entry; only push and merge refuse with code 4.
-- **`genui_alloc` gives alignment 1, but out slots are written as pointers** (`*mut *mut c_char`). Undefined behaviour in principle; dlmalloc returns 8-aligned blocks in practice. Allocate with pointer alignment.
+- **`genui_alloc` aligns to 8** because out slots are written as pointers (`*mut *mut c_char`). It was 1 before; dlmalloc hid that by returning 8-aligned blocks anyway, so the TypeScript alignment test passes either way and guards the promise only. Keep `genui_dealloc`'s layout equal to `genui_alloc`'s.
 - **`is_final` is a Rust `bool`.** A wasm host passing anything but 0 or 1 is undefined behaviour; nothing checks it.
 - **The module declares no memory maximum**, and a host cannot add one to a memory the module defines. Only the engine caps it. Running out of memory inside a call traps.
-- **In V8, a render that grows memory a lot runs about 50 times slower than native** (garbage collection and `memory.grow`: 12.4 s against 0.26 s on a 22-line doubling program). Time limits must come from the host (a Worker it can terminate).
-- **Pointers come back to JavaScript as signed `i32`.** Past 2 GiB they are negative; use `>>> 0` before indexing (`bindings/typescript/src/index.ts` does not yet).
+- **The wasm build is many times slower than native** (6.2 s against 0.14 s on a 100-statement program the budget stops, measured 2026-12-06; `docs/WASM.md`). The budget counts steps, not time, so time limits must come from the host (a Worker it can terminate).
+- **Pointers come back to JavaScript as signed `i32`.** Past 2 GiB they are negative; use `>>> 0` on every pointer or length a call returns (`alloc` and `check` in `bindings/typescript/src/index.ts`). Slots are read with `getUint32`, which is already unsigned.
 - **A Rust host re-exporting the C ABI must `pub use genui_ffi;`**, or its staticlib contains none of the `genui_*` symbols.
 
 ### Bindings

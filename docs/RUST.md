@@ -75,7 +75,7 @@ Everything below is re-exported from the crate root (`crates/genui-lang/src/lib.
 | `prepare(text)` | Strip fences and comments the way the parser does |
 | `Value`, `Element`, `Step` | Runtime values. `Value::from_json`, `Value::to_plain_json` |
 | `OpenUIError` | One error entry (spec section 8.3). `Serialize`, camelCase |
-| `MAX_SOURCE_BYTES`, `MAX_STATEMENTS` | 512 KiB of source, 4096 statements. Evaluation limits are `eval::MAX_STEPS` (200,000), `eval::MAX_ARRAY` (10,000), `eval::MAX_EVAL_DEPTH` (128), parse nesting `parser::MAX_DEPTH` (96) |
+| `MAX_SOURCE_BYTES`, `MAX_STATEMENTS` | 512 KiB of source, 4096 statements. Evaluation limits are `eval::MAX_STEPS` (200,000), `eval::MAX_ARRAY` (10,000), `eval::MAX_STRING_BYTES` (1 MiB), `eval::MAX_EVAL_DEPTH` (128), parse nesting `parser::MAX_DEPTH` (96) |
 
 ## 3. Load a library
 

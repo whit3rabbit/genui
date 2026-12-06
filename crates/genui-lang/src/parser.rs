@@ -193,28 +193,41 @@ fn is_operand_token(t: &Tok) -> bool {
 /// A statement's name and right side. `None` when the line is not `name = expression` or the
 /// expression does not parse.
 pub fn parse_statement(raw: &RawStatement) -> Option<(String, Expr)> {
+    parse_statement_checked(raw).ok()
+}
+
+/// As [`parse_statement`], telling a statement dropped for nesting past [`MAX_DEPTH`]
+/// (`Err(Some(name))`) apart from one that does not parse (`Err(None)`), so the first can
+/// be reported instead of vanishing.
+pub fn parse_statement_checked(raw: &RawStatement) -> Result<(String, Expr), Option<String>> {
     let toks = &raw.tokens;
     let name = match toks.first().map(|t| &t.tok) {
         Some(Tok::Ident(n)) | Some(Tok::Type(n)) | Some(Tok::State(n)) => n.clone(),
-        _ => return None,
+        _ => return Err(None),
     };
     if toks.get(1).map(|t| &t.tok) != Some(&Tok::Eq) {
-        return None;
+        return Err(None);
     }
     let mut p = Parser {
         toks: &toks[2..],
         pos: 0,
         depth: 0,
+        too_deep: false,
     };
-    let expr = p.expr()?;
-    // Trailing tokens after a complete expression are implementation-defined: ignored.
-    Some((name, expr))
+    match p.expr() {
+        // Trailing tokens after a complete expression are implementation-defined: ignored.
+        Some(expr) => Ok((name, expr)),
+        None if p.too_deep => Err(Some(name)),
+        None => Err(None),
+    }
 }
 
 struct Parser<'a> {
     toks: &'a [Token],
     pos: usize,
     depth: usize,
+    /// The parse failed because of `MAX_DEPTH`, not a syntax error.
+    too_deep: bool,
 }
 
 impl Parser<'_> {
@@ -245,6 +258,7 @@ impl Parser<'_> {
     fn expr(&mut self) -> Option<Expr> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
+            self.too_deep = true;
             return None;
         }
         let e = self.ternary();
@@ -308,6 +322,7 @@ impl Parser<'_> {
         self.pos += 1;
         self.depth += 1;
         if self.depth > MAX_DEPTH {
+            self.too_deep = true;
             return None;
         }
         let e = self.unary();

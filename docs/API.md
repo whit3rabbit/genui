@@ -181,13 +181,14 @@ Every code the source emits (grep for `OpenUIError::parser` and `OpenUIError::ru
 | `missing-required` | parser | A required param with no `default` has no argument |
 | `null-required` | parser | A required param with no `default` gets a literal `null` |
 | `type-mismatch` | parser | A literal argument (or array item, with its own `path`) does not fit the slot. Enums and function arguments only on a final render |
-| `runtime-error` | runtime | The 200,000-step budget or the 128-level evaluation depth was passed (reported once, final or not, and evaluation stops); on a final render also: a custom function failed or has no host, returned a value that does not fit `returns`, or got a non-literal argument of the wrong type |
+| `runtime-error` | runtime | The 200,000-step budget or the 128-level evaluation depth was passed (reported once, final or not, and evaluation stops); the `$state` defaults together passed the budget (`statementId` is the default where they stopped; later defaults are null); an array passed 10,000 items or a string passed 1 MiB (reported once per kind, and evaluation goes on); on a final render also: a custom function failed or has no host, returned a value that does not fit `returns`, or got a non-literal argument of the wrong type |
 
 While streaming (`is_final` false) the last statement is still being written: its parser errors are left out until it completes, and `parse-failed`, `no-root` and most `runtime-error`s wait for the final render.
 
-Limits that give no error entry (both differ from the README's "you get an error entry"):
-- An expression nested deeper than 96 levels (`parser::MAX_DEPTH`) drops its statement silently (`tests/limits.rs`, `deep_nesting_drops_the_statement`). References to it then show in `unresolved`.
-- An array past 10,000 items (`eval::MAX_ARRAY`: literals, `@Each`) is cut to 10,000 without an error.
+Limits that cut or drop and still render the rest:
+- An expression nested deeper than 96 levels (`parser::MAX_DEPTH`) drops its statement, with a parser `limit-exceeded` entry whose `statementId` names it (`tests/limits.rs`, `deep_nesting_drops_the_statement`). References to it then show in `unresolved`.
+- An array past 10,000 items (`eval::MAX_ARRAY`: literals, `@Each`) is cut to 10,000, with a `runtime-error`.
+- A string `+` whose result would pass 1 MiB (`eval::MAX_STRING_BYTES`) gives null, with a `runtime-error`.
 
 ## 4. Validation rules
 

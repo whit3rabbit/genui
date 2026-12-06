@@ -58,9 +58,20 @@ pub enum Step {
     },
 }
 
+/// Bytes of string that cost one evaluation step. Strings are charged by length wherever a
+/// value is made or copied, so every byte alive during a render was paid for: the budget
+/// (`eval::MAX_STEPS`) bounds memory as well as time.
+pub const STRING_BYTES_PER_STEP: u64 = 64;
+
+/// The steps a string of `len` bytes costs, on top of its node.
+pub fn string_cost(len: usize) -> u64 {
+    len as u64 / STRING_BYTES_PER_STEP
+}
+
 impl Value {
-    /// Node count, counting stops past `cap`. Copying a value costs its size, so a program
-    /// that reuses one statement many times cannot build an exponential tree for free.
+    /// Size in steps: one per node, plus [`string_cost`] per string. Counting stops past
+    /// `cap`. Copying a value costs its size, so a program that reuses one statement many
+    /// times cannot build an exponential tree, or a huge string, for free.
     pub fn size_capped(&self, cap: u64) -> u64 {
         let mut n = 0u64;
         let mut stack = vec![self];
@@ -87,6 +98,7 @@ impl Value {
                         }
                     }
                 }
+                Value::Str(s) => n = n.saturating_add(string_cost(s.len())),
                 _ => {}
             }
         }

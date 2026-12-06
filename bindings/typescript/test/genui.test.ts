@@ -177,3 +177,22 @@ test("memory stays flat across many calls", async () => {
   for (let i = 0; i < 2000; i++) round();
   assert.equal(exports.memory.buffer.byteLength, before, "memory grew: something is not freed");
 });
+
+test("genui_alloc returns 8-aligned buffers", async () => {
+  // Out-parameter slots are written as pointers, so every buffer must be pointer-aligned.
+  // Rust's wasm allocator already returned 8-aligned blocks when genui_alloc asked for
+  // alignment 1, so this guards the promise; it passed before the fix too.
+  const { instance } = await WebAssembly.instantiate(wasm, {});
+  const x = instance.exports as unknown as {
+    genui_alloc(len: number): number;
+    genui_dealloc(ptr: number, len: number): void;
+  };
+  const taken: number[][] = [];
+  for (const len of [0, 1, 3, 4, 5, 7, 9, 17, 33, 100]) {
+    const ptr = x.genui_alloc(len) >>> 0;
+    assert.notEqual(ptr, 0);
+    assert.equal(ptr % 8, 0, `len ${len} gave ${ptr}`);
+    taken.push([ptr, len]);
+  }
+  for (const [ptr, len] of taken) x.genui_dealloc(ptr, len);
+});

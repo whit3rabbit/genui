@@ -11,16 +11,16 @@ Times were measured on 2026-12-06 on an Apple M4 Max (14 cores), macOS, cargo an
 | `genui-lang` unit tests (27, in `src/`) | Lexer, parser depth limit, fence and comment handling, JS number formatting, collation, the ECMAScript regex translation | `cargo test --locked -p genui-lang --lib` | under 0.1 s | Rust |
 | `tests/conformance.rs` (4) | OpenUI 1.0 level 1 fixtures, streaming equals parsing, every prefix renders | `cargo test --locked -p genui-lang --test conformance` | 0.3 s | Rust |
 | `tests/prompt.rs` (9) | System prompt byte-identical to lang-core | `cargo test --locked -p genui-lang --test prompt` | under 0.1 s | Rust |
-| `tests/limits.rs` (6) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
+| `tests/limits.rs` (10) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
 | `tests/random.rs` (1), default 3000 cases | No panic, hang or unbounded output on garbage | `cargo test --locked -p genui-lang --test random` | 0.5 s (debug) | Rust |
 | `tests/random.rs`, CI pass | Same, 100,000 cases | `GENUI_RANDOM_CASES=100000 cargo test --locked --release -p genui-lang --test random` | 3.0 s run; 8.2 s cold including the release build | Rust |
 | `genui-ffi` unit test (1, `src/lib.rs`) | A UTF-8 character split across two pushes | `cargo test --locked -p genui-ffi --lib` | under 0.1 s | Rust |
 | `tests/abi.rs` (3) | `genui.h` declares exactly what `lib.rs` exports; version and error codes agree | `cargo test --locked -p genui-ffi --test abi` | under 0.1 s | Rust |
-| `tests/surface.rs` (6) | Every C entry point, called from Rust through the same symbols | `cargo test --locked -p genui-ffi --test surface` | under 0.1 s | Rust |
+| `tests/surface.rs` (7) | Every C entry point, called from Rust through the same symbols | `cargo test --locked -p genui-ffi --test surface` | under 0.1 s | Rust |
 | `tests/c_smoke.rs` (1) | The header compiles as C11 with `-Werror`, links against the static library, and drives a reply | `cargo test --locked -p genui-ffi --test c_smoke` | 0.3 s warm | A C compiler (`cc` or `$CC`) |
 | Doc test (1, `genui-lang/src/lib.rs`) | The crate-level example compiles and runs | `cargo test --locked -p genui-lang --doc` | 0.2 s | Rust |
 | Whole workspace | All of the above except the long random pass | `cargo test --locked` | 3.1 s warm, 8.4 s cold; 59 tests | C compiler |
-| TypeScript (10) | The wasm module imports nothing, 46 conformance cases, prompt, streaming, errors, no leaks | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
+| TypeScript (11) | The wasm module imports nothing, 46 conformance cases, prompt, streaming, errors, no leaks, 8-aligned buffers | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
 | TypeScript types | `tsc` over `src/` and `test/` | `cd bindings/typescript && npm run typecheck` (CI: `npx --yes --package typescript@5.8.3 tsc -p .`) | 1.0 s | `tsc` (5.8.3 here) |
 | Swift (8) | The same 46 conformance cases, prompt, streaming, errors through the xcframework | `cd bindings/swift && ./build-xcframework.sh && swift test` | `swift test` 2 to 3 s; the xcframework script 1.7 s warm, its two release builds 9.4 s cold | macOS, Xcode 16 or later, `aarch64-apple-darwin` and `x86_64-apple-darwin` targets |
 
@@ -139,10 +139,14 @@ One test per bound in AGENTS.md invariant 2, using a two-component library:
 | --- | --- |
 | `oversized_reply_is_refused_whole` | `MAX_SOURCE_BYTES`: `limit-exceeded`, null root |
 | `runaway_evaluation_stops_with_runtime_error` | Step budget: three nested `@Each` over 100 items, `runtime-error` within 10 s |
-| `deep_nesting_drops_the_statement` | Parser depth: 10,000 nested brackets drop that statement, the rest renders |
+| `deep_nesting_drops_the_statement` | Parser depth: 10,000 nested brackets drop that statement with a `limit-exceeded` naming it; the rest renders |
 | `reference_fan_out_is_linear` | 40 statements each referencing the next twice (2^40 paths) finish within 10 s |
 | `long_reference_chain_stops_with_runtime_error` | `MAX_EVAL_DEPTH`: a 4000-statement chain |
 | `set_value_that_contains_its_own_action_terminates` | The `in_set_value` guard |
+| `string_doubling_is_bounded` | String length: 30 doublings stay under 2 MiB of output, with a `runtime-error` |
+| `a_long_literal_repeated_by_each_is_bounded` | String cost: a 100 KB literal in a 1000-item `@Each` runs out of steps instead of producing 100 MB |
+| `state_defaults_share_one_budget` | 100 defaults of about 10,000 steps each: one `runtime-error`, the first default set, the last null |
+| `an_array_past_the_limit_is_reported` | `MAX_ARRAY`: a 10,001-item literal gives a `runtime-error` |
 
 The last two run inside `small_stack`, a thread with a 2 MiB stack (`2 << 20`). That is Rust's default for spawned threads and smaller than a typical host main thread, so a recursion that grows with input fails here before it fails in an app. A test for anything recursive belongs inside `small_stack`.
 
@@ -158,7 +162,7 @@ Reads `include/genui.h` and `src/lib.rs` as text (`include_str!`).
 
 ### `surface.rs`
 
-Calls every entry point from Rust: bad and valid library specs with `genui_last_error`, prompt and render, a stream with a split UTF-8 character and user state, the size limit on `genui_stream_push`, merge and validate (including `unchecked`), and null handles and null output pointers. Each of the 15 exports is called here or in `abi.rs`.
+Calls every entry point from Rust: bad and valid library specs with `genui_last_error`, prompt and render, a stream with a split UTF-8 character and user state, the size limit on `genui_stream_push` (and that a push after `finish` counts only the new reply), merge and validate (including `unchecked`), and null handles and null output pointers. Each of the 15 exports is called here or in `abi.rs`.
 
 ### `c_smoke.rs` and `tests/c/smoke.c`
 
@@ -181,6 +185,7 @@ Without a C compiler the test fails; it never skips.
 - Streaming split inside a UTF-8 character equals a batch render; user state survives; actions are data; the prompt is byte-identical to `expected-prompt.txt`.
 - Errors carry code and message and leave the instance usable; a double `free` is safe; freeing the library before its stream is safe.
 - **Leak test** ("memory stays flat across many calls"): a separate instance runs 50 warm-up rounds of every call (error paths included), records `memory.buffer.byteLength`, runs 2,000 more and requires the same length. A missed `genui_dealloc` or `genui_string_free` grows memory. Memory grows in 64 KiB pages and the allocator reuses free space, so a leak of a few bytes per round might not cross a page in 2,000 rounds; a leaked string or handle per call does.
+- `genui_alloc` returns 8-aligned buffers for sizes 0 to 100. This passed with the old alignment of 1 too (the allocator aligns anyway), so it guards the contract, not a reproduced bug.
 
 `build-wasm.sh` copies from `target/wasm32-unknown-unknown/wasm/` under the repo root, so it does not follow `CARGO_TARGET_DIR`.
 

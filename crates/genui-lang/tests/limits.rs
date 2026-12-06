@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use genui_lang::{render, Library, NoHost, MAX_SOURCE_BYTES};
+use genui_lang::{render, Library, NoHost, Value, MAX_SOURCE_BYTES};
 
 fn lib() -> Library {
     Library::from_json(
@@ -53,6 +53,90 @@ fn deep_nesting_drops_the_statement() {
     );
     let (r, _) = render(&text, &lib(), true, &NoHost);
     assert_eq!(r.root["props"]["children"][0]["props"]["text"], "ok");
+    let e = r
+        .errors
+        .iter()
+        .find(|e| e.code == "limit-exceeded")
+        .expect("dropping the statement is reported");
+    assert_eq!(e.statement_id.as_deref(), Some("x"));
+}
+
+/// The rendered JSON, for checking how much a reply produced.
+fn out_len(r: &genui_lang::Rendered) -> usize {
+    serde_json::to_string(&r.root).unwrap().len()
+}
+
+#[test]
+fn string_doubling_is_bounded() {
+    // Before strings were budgeted, 341 bytes like these rendered a 16 MiB string, and
+    // a few more doublings exhausted memory.
+    let mut text = String::from("root = Stack([Text(s30)])\ns0 = \"xxxxxxxxxxxxxxxx\"\n");
+    for i in 1..=30 {
+        text.push_str(&format!("s{i} = s{} + s{}\n", i - 1, i - 1));
+    }
+    let started = Instant::now();
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(
+        out_len(&r) <= 2 * genui_lang::eval::MAX_STRING_BYTES,
+        "{}",
+        out_len(&r)
+    );
+    assert!(
+        r.errors.iter().any(|e| e.code == "runtime-error"),
+        "{:?}",
+        r.errors
+    );
+}
+
+#[test]
+fn a_long_literal_repeated_by_each_is_bounded() {
+    // 1000 copies of a 100 KB literal would be 100 MB of output.
+    let ones = format!("[{}]", vec!["1"; 1000].join(","));
+    let text = format!(
+        "root = Stack(big)\nn = {ones}\nbig = @Each(n, \"a\", Text(\"{}\"))",
+        "y".repeat(100_000)
+    );
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert!(out_len(&r) < 32 << 20, "{}", out_len(&r));
+    assert!(
+        r.errors.iter().any(|e| e.code == "runtime-error"),
+        "{:?}",
+        r.errors
+    );
+}
+
+#[test]
+fn state_defaults_share_one_budget() {
+    // Each default costs about 10,000 steps; 100 of them are five times the budget, which
+    // used to be granted to each default separately.
+    let hundred = format!("[{}]", vec!["1"; 100].join(","));
+    let mut text = format!("root = Stack([Text(\"ok\")])\nn = {hundred}\n");
+    for i in 0..100 {
+        text.push_str(&format!(
+            "$d{i} = @Count(@Each(n, \"a\", @Each(n, \"b\", 1)))\n"
+        ));
+    }
+    let (r, state) = render(&text, &lib(), true, &NoHost);
+    assert!(
+        r.errors.iter().any(|e| e.code == "runtime-error"),
+        "{:?}",
+        r.errors
+    );
+    assert!(!matches!(state["$d0"], Value::Null), "{:?}", state["$d0"]);
+    assert!(matches!(state["$d99"], Value::Null), "{:?}", state["$d99"]);
+}
+
+#[test]
+fn an_array_past_the_limit_is_reported() {
+    let items = format!("[{}]", vec!["1"; genui_lang::eval::MAX_ARRAY + 1].join(","));
+    let text = format!("root = Stack([Text(\"\" + @Count(big))])\nbig = {items}");
+    let (r, _) = render(&text, &lib(), true, &NoHost);
+    assert!(
+        r.errors.iter().any(|e| e.code == "runtime-error"),
+        "{:?}",
+        r.errors
+    );
 }
 
 #[test]
