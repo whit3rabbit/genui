@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/genui-lang", "crates/genui-ffi"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 # MSRV: lets hosts on an older toolchain depend on this.
 rust-version = "1.82"
@@ -12,7 +12,7 @@ repository = "https://github.com/whit3rabbit/genui"
 
 [workspace.dependencies]
 # `version` is what crates.io records; `path` is what a checkout builds against.
-genui-lang = { path = "crates/genui-lang", version = "0.0.1" }
+genui-lang = { path = "crates/genui-lang", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: positional arguments map to props by schema key order.
 serde_json = { version = "1", features = ["preserve_order"] }

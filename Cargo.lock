@@ -25,7 +25,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "genui-ffi"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "genui-lang",
  "serde_json",
@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "genui-lang"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "indexmap",
  "regex",
