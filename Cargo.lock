@@ -32,6 +32,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "genui-jni"
+version = "0.1.0"
+dependencies = [
+ "genui-ffi",
+]
+
+[[package]]
 name = "genui-lang"
 version = "0.1.0"
 dependencies = [

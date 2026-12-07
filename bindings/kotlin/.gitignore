@@ -1,0 +1,5 @@
+# Gradle and Kotlin outputs, and the native libraries build-native.sh copies here.
+.gradle/
+.kotlin/
+build/
+native/

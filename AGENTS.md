@@ -4,13 +4,13 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift, TypeScrip
 
 ## 1. Invariants
 
-1. **Model output is untrusted.** The core does no I/O, starts no threads, never makes a tool call and never opens a URL. Actions come back as data; the runtime (`runtime.rs`) runs a click's steps against genui's own state and returns host effects as events and tool calls as `ToolCall`s for the host to make. `genui-lang` is `#![forbid(unsafe_code)]`; `unsafe` lives only in `genui-ffi`.
+1. **Model output is untrusted.** The core does no I/O, starts no threads, never makes a tool call and never opens a URL. Actions come back as data; the runtime (`runtime.rs`) runs a click's steps against genui's own state and returns host effects as events and tool calls as `ToolCall`s for the host to make. `genui-lang` is `#![forbid(unsafe_code)]`; `unsafe` lives only in `genui-ffi` and `genui-jni` (the JNI shim over it).
 2. **Every input is bounded, and a limit should be an error, never a hang, a crash or silent truncation.** The constants are `MAX_SOURCE_BYTES`, `MAX_STATEMENTS`, `parser::MAX_DEPTH`, `eval::MAX_STEPS`, `eval::MAX_ARRAY`, `eval::MAX_STRING_BYTES` and `eval::MAX_EVAL_DEPTH`. Copying a value costs its size (`Value::size_capped`, which counts a string's length at one step per 64 bytes), so reusing a statement cannot multiply work for free. All `$state` defaults share one budget. A limit that cuts or drops something (`MAX_ARRAY`, `MAX_STRING_BYTES`, `MAX_DEPTH`) still adds an error entry. A new feature that loops or copies must charge the budget.
 3. **Streaming equals parsing.** A stream re-parses the whole buffer on each render, so the finished result is exactly a batch render. Do not add incremental state that could make them differ.
 4. **`unchecked` is never valid.** When a regex pattern's meaning could differ between ECMAScript and Rust's `regex`, the answer is `Validation::Unchecked`. Every binding keeps that as its own case.
 5. **The WebAssembly module imports nothing.** A test fails on any import. Do not add a dependency that pulls in `wasm-bindgen`, `getrandom` or a clock.
-6. **The JSON is the wire format.** The C ABI, the Swift types, the TypeScript types and the Python `TypedDict`s all describe the same JSON (`Rendered` plus `state`). Change one and you change them all, plus the README's JSON section and `docs/API.md` (with its JSON Schemas in `docs/schema/`).
-7. **Dependencies:** `genui-lang` has `serde`, `serde_json` (`preserve_order`: positional arguments map by schema key order), `indexmap` and `regex`. The bindings have none (no `wasm-bindgen`, no npm packages, no Swift packages, no Python packages: `ctypes` only). Ask the owner before adding any.
+6. **The JSON is the wire format.** The C ABI, the Swift, Kotlin, TypeScript and Go types and the Python `TypedDict`s all describe the same JSON (`Rendered` plus `state`). Change one and you change them all, plus the README's JSON section and `docs/API.md` (with its JSON Schemas in `docs/schema/`).
+7. **Dependencies:** `genui-lang` has `serde`, `serde_json` (`preserve_order`: positional arguments map by schema key order), `indexmap` and `regex`. The bindings have none (no `wasm-bindgen`, no npm packages, no Swift packages, no Python packages: `ctypes` only; Kotlin uses Gradle's Kotlin plugin and `kotlin-test-junit` for tests only). Ask the owner before adding any.
 
 ## 2. Layout
 
@@ -23,6 +23,8 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift, TypeScrip
 | `crates/genui-ffi/src/wasm.rs` | `genui_alloc` and `genui_dealloc`, wasm builds only. Kept out of `lib.rs` because `tests/abi.rs` matches `lib.rs` exports against the header |
 | `crates/genui-ffi/include/genui.h` | Hand-written header and contract. `tests/abi.rs` checks that exports equal declarations, and the version and codes; `tests/c_smoke.rs` compiles `tests/c/smoke.c` against it with `-Werror`; `tests/surface.rs` calls every entry point through the C symbols |
 | `bindings/typescript/` | `src/index.ts` (loader and wrapper), `src/types.ts` (JSON types), `build-wasm.sh`, `test/genui.test.ts` |
+| `crates/genui-jni/src/lib.rs` | JNI entry points (`Java_io_github_whit3rabbit_genui_Native_*`) over the `genui_*` functions, a `cdylib`. Raw JNI through the function table by index, no `jni` crate |
+| `bindings/kotlin/` | `src/main/kotlin/io/github/whit3rabbit/genui/{Genui,Types,Json,Native}.kt`, `build-native.sh` (`host`, `android`), `android-test.sh` (JUnit on ART), `src/test/.../GenuiTest.kt` |
 | `bindings/swift/` | `Package.swift` (binary target `CGenui`), `build-xcframework.sh`, `Sources/Genui/{Genui,Types}.swift`, `Tests/GenuiTests` (Swift Testing) |
 | `bindings/python/` | `genui/__init__.py` (`ctypes` loader and wrapper), `genui/_types.py` (JSON `TypedDict`s), `build-lib.sh` (shared library into `genui/`), `tests/test_genui.py` (`unittest`) |
 | `bindings/go/` | cgo over the C ABI: `genui.go` (cgo directives naming `<repo>/target/release/libgenui_ffi.a`, wrapper), `types.go` (JSON types), `build.sh`, `genui_test.go`. Not in CI yet |
@@ -41,6 +43,7 @@ cargo test --locked
 (cd bindings/swift && ./build-xcframework.sh && swift test --scratch-path "${TMPDIR:-/tmp}/genui-swift")
 (cd bindings/python && ./build-lib.sh && python3 -m unittest discover -s tests -v)
 (cd bindings/go && ./build.sh && go vet ./... && go test -count=1 -race ./...)
+(cd bindings/kotlin && gradle test)
 ```
 
 `npm run typecheck` needs a `tsc` on the path (the package installs none); the `npx` line is what CI runs. After touching `eval.rs`, `value.rs` or a limit, also run CI's release random pass:
@@ -62,9 +65,10 @@ To add a function, change all of these in the same commit:
 4. A method in `bindings/swift/Sources/Genui/Genui.swift`, and a test.
 5. Its entry in `_SIGNATURES` and a method in `bindings/python/genui/__init__.py`, and a test.
 6. A method in `bindings/go/genui.go`, and a test.
-7. The C ABI table in `docs/API.md` section 6 and the export table in `docs/WASM.md`.
+7. A `Java_io_github_whit3rabbit_genui_Native_*` function in `crates/genui-jni/src/lib.rs`, its `external` declaration in `bindings/kotlin/.../Native.kt`, a method in `Genui.kt`, and a test.
+8. The C ABI table in `docs/API.md` section 6 and the export table in `docs/WASM.md`.
 
-Bump `ABI_VERSION`, `GENUI_ABI_VERSION`, `ABI_VERSION` in `index.ts`, and `ABI_VERSION` in `bindings/python/genui/__init__.py` when a meaning or a JSON shape changes. A new function alone does not bump it.
+Bump `ABI_VERSION`, `GENUI_ABI_VERSION`, `ABI_VERSION` in `index.ts`, `ABI_VERSION` in `bindings/python/genui/__init__.py`, and `EXPECTED_ABI_VERSION` in `bindings/kotlin/.../Genui.kt` when a meaning or a JSON shape changes. A new function alone does not bump it.
 
 Ownership rules hold everywhere:
 - Arguments are borrowed.
@@ -127,6 +131,10 @@ Ownership rules hold everywhere:
 - **Python loads a `cdylib` the manifest does not declare.** `build-lib.sh` uses `cargo rustc --crate-type cdylib`, like `build-wasm.sh`, and `cargo test` does not rebuild it. Every function needs `argtypes`/`restype` in `_SIGNATURES`: without them `ctypes` passes and returns pointers as 32-bit `int`.
 - **Swift `JSONValue`:** numbers are `Double` (integers past 2^53 lose precision) and `.object` is a `Dictionary` (prop and state order is lost). Decoding failures throw `DecodingError`, not `GenuiError`.
 - **Go: the last error is per OS thread**, and a goroutine can move between threads between two cgo calls. `call` in `genui.go` holds `runtime.LockOSThread` from the C call to the `genui_last_error` read; keep every new call inside it. `go test` never rebuilds the Rust archive (run `build.sh`, and `-count=1` so a cached pass is not reused).
+- **JNI (`crates/genui-jni`)** calls JNI through the function table by index (`GET_ARRAY_LENGTH = 171` and so on). The indices are fixed by the JNI specification; count them from the JDK's `jni.h`, not by a naive split of the NDK's, whose comments hold a `;` and shift every later entry by one.
+- **Kotlin strings cross JNI as UTF-8 `byte[]`**, never `jstring` (modified UTF-8 differs for NUL and non-BMP characters). An unpaired surrogate is refused, since `encodeToByteArray()` would otherwise replace it.
+- **Kotlin data classes generate their own `toString`**, overriding the sealed parent's: `JsonValue` writes JSON through `toJson()`, not `toString()`.
+- **Kotlin overloads:** inside `GenuiStream`, a top-level `dispatch(json)` loses to the member `dispatch(pointer, ...)`. The decoders are named `decode*`.
 - **NUL:** every C-string argument refuses a NUL in every binding, but `push` sends bytes with a length, so a NUL in a pushed chunk reaches the parser.
 - **Tauri:** `pub` `#[tauri::command]` functions cannot live in the crate root `lib.rs` (E0255); `OpenerExt::open_url` from Rust ignores the opener capability scope, so the host's own `https` check is the only one (docs/RUST.md).
 

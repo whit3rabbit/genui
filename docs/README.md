@@ -10,6 +10,7 @@
 | [SWIFT.md](SWIFT.md) | Swift hosts | The Swift package, the xcframework, a SwiftUI renderer, Swift 6 concurrency |
 | [PYTHON.md](PYTHON.md) | Python hosts | The `ctypes` package, building the shared library, threads and memory |
 | [GO.md](GO.md) | Go hosts | The cgo package, building and linking the static library, threads and the thread-local error |
+| [KOTLIN.md](KOTLIN.md) | Android and JVM hosts | The Kotlin library, the JNI shim, Android ABIs, running the tests on ART |
 | [TYPESCRIPT.md](TYPESCRIPT.md) | JavaScript hosts | The TypeScript wrapper in Node, browsers, workers and bundlers; Content Security Policy |
 | [WASM.md](WASM.md) | Any WebAssembly host | Building the module, its exports, the memory protocol, traps, driving it without the wrapper |
 | [TESTING.md](TESTING.md) | Contributors | Every test suite, the conformance harness, random tests, CI and `act`, re-vendoring the fixtures |

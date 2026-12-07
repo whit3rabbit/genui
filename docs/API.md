@@ -334,7 +334,8 @@ Rust-only: `Document` (parse once, render with your own state), `serialize` (a v
 Binding differences:
 - Swift decodes objects into `[String: JSONValue]`, so prop and state key order is lost. Use `renderJSON` when order matters.
 - TypeScript reports a failed `genui_alloc` as `GenuiError` code 4, and a trap as code 5 after which the instance refuses every call.
-- Swift's `validate` treats an unknown `result` as `.unchecked`; TypeScript casts the JSON.
 - Python returns `json.loads` output unchanged (key order kept, nothing checked), and serializes calls on one handle with a lock ([PYTHON.md](PYTHON.md)).
 - Swift's `validate` treats an unknown `result` as `.unchecked`; TypeScript casts the JSON. Go maps an unknown `result` to `Unchecked`, which is also `ValidationResult`'s zero value.
 - Go decodes objects into `map[string]any` (order lost) and passes optional C strings as `""` for NULL; the `*JSON` methods keep the text. See [GO.md](GO.md).
+
+Kotlin (`bindings/kotlin`, [KOTLIN.md](KOTLIN.md)) follows the Swift column with Kotlin names: `GenuiLibrary(specJson)`, `prompt(optionsJson)`, `render(text, isFinal)`, `renderJson`, `makeStream()`; on the stream `push(String | ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `toolCalls()`, `toolResult(id, resultJson)`, `toolError(id, message)`, `dispatch(pointer, form, label)`, `invalidate(statement)`, `setField(form, name, valueJson, componentType)`; `Genui.merge`, `Genui.validate`, `Genui.abiVersion` and `Genui.EXPECTED_ABI_VERSION`. Handles are freed with `close()` (`AutoCloseable`), errors are `GenuiException` (`code`, `rawCode`, `message`), and results are `RenderResult`, `LangError`, `JsonValue`. Unlike Swift, `JsonValue.Obj` keeps key order, and `validate` also maps an unknown `result` to `Unchecked`.

@@ -46,6 +46,7 @@ genui is not affiliated with Thesys. The crate names `openui` and `openui-lang` 
 | Swift (SwiftUI, AppKit, UIKit) | `bindings/swift` | Build from a checkout |
 | Node, browser, Deno | `bindings/typescript` | Build from a checkout |
 | Go (cgo) | `bindings/go` | Build from a checkout ([GO.md](docs/GO.md)) |
+| Kotlin (Android, JVM) | `bindings/kotlin` | Build from a checkout ([KOTLIN.md](docs/KOTLIN.md)) |
 
 Only the two Rust crates are published. The Swift package and the npm package are not on a registry yet, so both are built from a clone of this repository.
 
@@ -226,7 +227,8 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri |
 | [`bindings/python`](bindings/python) | Python over the C ABI with `ctypes` (standard library only), loading `genui-ffi` built as a shared library |
 | [`bindings/go`](bindings/go) | Go package over the C ABI with cgo, linking `libgenui_ffi.a`; standard library only |
-| [`docs/`](docs/README.md) | Architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, Python, Go, WebAssembly, testing |
+| [`bindings/kotlin`](bindings/kotlin) | Kotlin over the C ABI through JNI ([`crates/genui-jni`](crates/genui-jni)), Android and the JVM |
+| [`docs/`](docs/README.md) | Architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, Python, Go, Kotlin, WebAssembly, testing |
 
 ## Conformance
 
@@ -262,6 +264,7 @@ GENUI_RANDOM_CASES=500000 cargo test --release --test random
 cd bindings/typescript && npm test             # builds genui_ffi.wasm, runs node --test
 cd bindings/swift && ./build-xcframework.sh && swift test
 cd bindings/go && ./build.sh && go test -count=1 -race ./...
+cd bindings/kotlin && gradle test                # builds libgenui_jni, runs JUnit
 ```
 
 The C test (`genui-ffi/tests/c_smoke.rs`) also needs a C compiler (`cc` or `$CC`). Rules for changing the code are in [AGENTS.md](AGENTS.md), and every test suite is described in [TESTING.md](docs/TESTING.md).
