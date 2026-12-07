@@ -45,6 +45,7 @@ genui is not affiliated with Thesys. The crate names `openui` and `openui-lang` 
 | C, C++, anything with a C FFI | `genui-ffi` + `genui.h` | crates.io |
 | Swift (SwiftUI, AppKit, UIKit) | `bindings/swift` | Build from a checkout |
 | Node, browser, Deno | `bindings/typescript` | Build from a checkout |
+| Go (cgo) | `bindings/go` | Build from a checkout ([GO.md](docs/GO.md)) |
 
 Only the two Rust crates are published. The Swift package and the npm package are not on a registry yet, so both are built from a clone of this repository.
 
@@ -223,6 +224,7 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | [`crates/genui-ffi`](crates/genui-ffi) | C ABI over `genui-lang` ([`genui.h`](crates/genui-ffi/include/genui.h)), JSON in and out. Builds as a static library, an `rlib`, and a WebAssembly module |
 | [`bindings/swift`](bindings/swift) | Swift package over the C ABI (`GenuiFFI.xcframework`), macOS and iOS |
 | [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri |
+| [`bindings/go`](bindings/go) | Go package over the C ABI with cgo, linking `libgenui_ffi.a`; standard library only |
 | [`docs/`](docs/README.md) | Architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, WebAssembly, testing |
 
 ## Conformance
@@ -258,6 +260,7 @@ GENUI_RANDOM_CASES=500000 cargo test --release --test random
 ```bash
 cd bindings/typescript && npm test             # builds genui_ffi.wasm, runs node --test
 cd bindings/swift && ./build-xcframework.sh && swift test
+cd bindings/go && ./build.sh && go test -count=1 -race ./...
 ```
 
 The C test (`genui-ffi/tests/c_smoke.rs`) also needs a C compiler (`cc` or `$CC`). Rules for changing the code are in [AGENTS.md](AGENTS.md), and every test suite is described in [TESTING.md](docs/TESTING.md).

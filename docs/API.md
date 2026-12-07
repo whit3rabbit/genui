@@ -302,36 +302,37 @@ A push after `finish` starts a new reply and clears tool results, suspended acti
 
 `ABI_VERSION` (`genui-ffi/src/lib.rs`), `GENUI_ABI_VERSION` (`genui.h`) and `ABI_VERSION` (`bindings/typescript/src/index.ts`) move together. They are bumped when a meaning or a JSON shape changes; a new function alone does not bump them. `crates/genui-ffi/tests/abi.rs` checks that the version and codes match the header and that exports equal declarations. The TypeScript wrapper refuses a module with another version at load (`GenuiError`, code 1). Swift exposes `Genui.abiVersion` (the linked library) and `Genui.expectedABIVersion` (the header it was built against) and leaves the comparison to the host.
 
-## 7. Rust, C, Swift and TypeScript side by side
+## 7. Rust, C, Swift, TypeScript and Go side by side
 
-| Task | Rust (`genui-lang`) | C (`genui.h`) | Swift (`Genui`) | TypeScript (`genui`) |
-| --- | --- | --- | --- | --- |
-| ABI version | n/a | `genui_abi_version` | `Genui.abiVersion`, `Genui.expectedABIVersion` | `genui.abiVersion()`, `ABI_VERSION` |
-| Load | n/a | link the static library | link `GenuiFFI.xcframework` | `await loadGenui(wasmBytes)` |
-| Library | `Library::from_json(&str)`, `from_value(&Json)` | `genui_library_new` | `try GenuiLibrary(specJSON:)` | `genui.library(spec \| string)` |
-| Free | drop | `genui_library_free`, `genui_stream_free`, `genui_string_free` | `deinit` | `.free()` or `using` |
-| Prompt | `system_prompt(&spec_json, &options)` (takes spec JSON, not `Library`) | `genui_prompt` | `lib.prompt(optionsJSON:)` | `lib.prompt(options?)` |
-| One-shot render | `render(text, &lib, final_, &host)` returns `(Rendered, StateStore)` | `genui_render` | `lib.render(_:isFinal:)` (default true), `renderJSON` | `lib.render(text, isFinal = true)` |
-| Stream | `Stream::new()` | `genui_stream_new` | `lib.makeStream()` | `lib.stream()` |
-| Push | `stream.push(&str)` | `genui_stream_push` (bytes) | `push(_:)`, `push(bytes:)` | `push(string \| Uint8Array)` |
-| Frame | `stream.render(&lib, &host)` | `genui_stream_render` | `render()` | `render()` |
-| End | `stream.finish(&lib, &host)` | `genui_stream_finish` | `finish()` | `finish()` |
-| User input | `stream.set_state(name, Value)` | `genui_stream_set_state` | `setState(_:valueJSON:)` | `setState(name, value)` |
-| Read state | `stream.state()` | `state` in the render JSON | `RenderResult.state` | `RenderResult.state` |
-| Due tool calls | `stream.tool_calls(&lib, &host)`, `query_status()` | `genui_stream_tool_calls` | `toolCalls()` | `toolCalls()` |
-| Tool answer | `stream.tool_result(&lib, &host, id, Ok(v) \| Err(msg))` | `genui_stream_tool_result` | `toolResult(id:resultJSON:)`, `toolError(id:message:)` | `toolResult(id, value)`, `toolError(id, message)` |
-| Click | `stream.dispatch(&lib, &host, pointer, form, label)` | `genui_stream_dispatch` | `dispatch(pointer:form:label:)` | `dispatch(pointer, { form, label })` |
-| Refetch | `stream.invalidate(name)` | `genui_stream_invalidate` | `invalidate(_:)` | `invalidate(name)` |
-| Form field | `stream.set_field(form, name, Value, type)` | `genui_stream_set_field` | `setField(form:name:valueJSON:componentType:)` | `setField(form, name, value, type?)` |
-| Merge | `merge(current, patch)` | `genui_merge` | `Genui.merge(current:patch:)` | `genui.merge(current, patch)` |
-| Validate | `validate(&Value, &Json) -> Validation` | `genui_validate` | `Genui.validate(valueJSON:rulesJSON:) -> ValidationResult` | `genui.validate(value, rules)` |
-| Custom functions | `impl Host` | none | none | none |
-| Errors | `LibraryError`; parse problems are entries | return codes + `genui_last_error` | `throws GenuiError` (`code`, `message`) | `throws GenuiError` (`code`) |
-| Result types | `Rendered`, `OpenUIError` | JSON text | `RenderResult`, `LangError`, `JSONValue` | `RenderResult`, `LangError`, `Json` |
+| Task | Rust (`genui-lang`) | C (`genui.h`) | Swift (`Genui`) | TypeScript (`genui`) | Go (`genui`) |
+| --- | --- | --- | --- | --- | --- |
+| ABI version | n/a | `genui_abi_version` | `Genui.abiVersion`, `Genui.expectedABIVersion` | `genui.abiVersion()`, `ABI_VERSION` | `genui.ABIVersion()`, `genui.ExpectedABIVersion` |
+| Load | n/a | link the static library | link `GenuiFFI.xcframework` | `await loadGenui(wasmBytes)` | link `libgenui_ffi.a` (cgo, `bindings/go/build.sh`) |
+| Library | `Library::from_json(&str)`, `from_value(&Json)` | `genui_library_new` | `try GenuiLibrary(specJSON:)` | `genui.library(spec \| string)` | `genui.NewLibrary(specJSON)` |
+| Free | drop | `genui_library_free`, `genui_stream_free`, `genui_string_free` | `deinit` | `.free()` or `using` | `Close()`, finalizer as a safety net |
+| Prompt | `system_prompt(&spec_json, &options)` (takes spec JSON, not `Library`) | `genui_prompt` | `lib.prompt(optionsJSON:)` | `lib.prompt(options?)` | `lib.Prompt(optionsJSON)` |
+| One-shot render | `render(text, &lib, final_, &host)` returns `(Rendered, StateStore)` | `genui_render` | `lib.render(_:isFinal:)` (default true), `renderJSON` | `lib.render(text, isFinal = true)` | `lib.Render(text, isFinal)`, `RenderJSON` |
+| Stream | `Stream::new()` | `genui_stream_new` | `lib.makeStream()` | `lib.stream()` | `lib.NewStream()` |
+| Push | `stream.push(&str)` | `genui_stream_push` (bytes) | `push(_:)`, `push(bytes:)` | `push(string \| Uint8Array)` | `Push(string)`, `PushBytes([]byte)` |
+| Frame | `stream.render(&lib, &host)` | `genui_stream_render` | `render()` | `render()` | `Render()`, `RenderJSON()` |
+| End | `stream.finish(&lib, &host)` | `genui_stream_finish` | `finish()` | `finish()` | `Finish()`, `FinishJSON()` |
+| User input | `stream.set_state(name, Value)` | `genui_stream_set_state` | `setState(_:valueJSON:)` | `setState(name, value)` | `SetState(name, valueJSON)` |
+| Read state | `stream.state()` | `state` in the render JSON | `RenderResult.state` | `RenderResult.state` | `RenderResult.State` |
+| Due tool calls | `stream.tool_calls(&lib, &host)`, `query_status()` | `genui_stream_tool_calls` | `toolCalls()` | `toolCalls()` | `ToolCalls()` |
+| Tool answer | `stream.tool_result(&lib, &host, id, Ok(v) \| Err(msg))` | `genui_stream_tool_result` | `toolResult(id:resultJSON:)`, `toolError(id:message:)` | `toolResult(id, value)`, `toolError(id, message)` | `ToolResult(id, resultJSON)`, `ToolError(id, message)` |
+| Click | `stream.dispatch(&lib, &host, pointer, form, label)` | `genui_stream_dispatch` | `dispatch(pointer:form:label:)` | `dispatch(pointer, { form, label })` | `Dispatch(pointer, form)`, `DispatchLabel(label, form)` |
+| Refetch | `stream.invalidate(name)` | `genui_stream_invalidate` | `invalidate(_:)` | `invalidate(name)` | `Invalidate(name)` |
+| Form field | `stream.set_field(form, name, Value, type)` | `genui_stream_set_field` | `setField(form:name:valueJSON:componentType:)` | `setField(form, name, value, type?)` | `SetField(form, name, valueJSON, componentType)` |
+| Merge | `merge(current, patch)` | `genui_merge` | `Genui.merge(current:patch:)` | `genui.merge(current, patch)` | `genui.Merge(current, patch)` |
+| Validate | `validate(&Value, &Json) -> Validation` | `genui_validate` | `Genui.validate(valueJSON:rulesJSON:) -> ValidationResult` | `genui.validate(value, rules)` | `genui.Validate(valueJSON, rulesJSON) -> ValidationResult` |
+| Custom functions | `impl Host` | none | none | none | none |
+| Errors | `LibraryError`; parse problems are entries | return codes + `genui_last_error` | `throws GenuiError` (`code`, `message`) | `throws GenuiError` (`code`) | `*GenuiError` (`Code`, `Message`) |
+| Result types | `Rendered`, `OpenUIError` | JSON text | `RenderResult`, `LangError`, `JSONValue` | `RenderResult`, `LangError`, `Json` | `RenderResult`, `LangError`, `any` |
 
 Rust-only: `Document` (parse once, render with your own state), `serialize` (a value back to program text), `PromptSpec`, `Value`. A Rust host that sends results to a webview builds the same JSON as `genui-ffi`'s `render_json`: `Rendered` serialized, plus `state` from `Value::to_plain_json`.
 
 Binding differences:
 - Swift decodes objects into `[String: JSONValue]`, so prop and state key order is lost. Use `renderJSON` when order matters.
 - TypeScript reports a failed `genui_alloc` as `GenuiError` code 4, and a trap as code 5 after which the instance refuses every call.
-- Swift's `validate` treats an unknown `result` as `.unchecked`; TypeScript casts the JSON.
+- Swift's `validate` treats an unknown `result` as `.unchecked`; TypeScript casts the JSON. Go maps an unknown `result` to `Unchecked`, which is also `ValidationResult`'s zero value.
+- Go decodes objects into `map[string]any` (order lost) and passes optional C strings as `""` for NULL; the `*JSON` methods keep the text. See [GO.md](GO.md).
