@@ -258,14 +258,14 @@ Do this as its own change. Steps:
 
 What a passing `act` run does not prove: x86_64 Linux (the documented runs used `linux/arm64`), GitHub's hosted images (act containers run as root with different tools), macOS or Windows in CI, caching, and anything in a real GitHub run. Per the README, GitHub's own runners have not run these jobs yet. `act` was not run while writing this document.
 
-**Publish dry run.** `publish.yml` runs on `v*` tags: the `checks` job calls `ci.yml`, then `publish` checks that the tag names the version of both crates and that the tagged commit is on `main`, takes the `CARGO_REGISTRY_TOKEN` secret or else a token from `rust-lang/crates-io-auth-action` (OIDC), and publishes. With `--secret-file /dev/null` the secret is empty, so the OIDC path runs. The README says that under `act` the publish job stops at that auth step, because act has no OIDC token, so a run with a `push` event whose `ref` is `refs/tags/v0.1.0` cannot publish. The event file and command, built from the README's CI command (not run for this document):
+**Publish dry run.** `publish.yml` runs on `v*` tags: the `checks` job calls `ci.yml`, then `publish` checks that the tag names the version of both crates and that the tagged commit is on `main`, takes the `CARGO_REGISTRY_TOKEN` secret or else a token from `rust-lang/crates-io-auth-action` (OIDC), and publishes. With `--secret-file /dev/null` the secret is empty, so the OIDC path runs. The README says that under `act` the publish job stops at that auth step, because act has no OIDC token, so a run with a `push` event whose `ref` is `refs/tags/v0.0.1` cannot publish. The event file and command, built from the README's CI command (not run for this document):
 
 ```bash
-printf '{"ref":"refs/tags/v0.1.0"}\n' > "${TMPDIR:-/tmp}/genui-tag.json"
+printf '{"ref":"refs/tags/v0.0.1"}\n' > "${TMPDIR:-/tmp}/genui-tag.json"
 act push -e "${TMPDIR:-/tmp}/genui-tag.json" -W .github/workflows/publish.yml \
   -P ubuntu-22.04=catthehacker/ubuntu:act-22.04 \
   --container-architecture linux/arm64 --container-daemon-socket - --no-cache-server \
   --secret-file /dev/null --env-file /dev/null --var-file /dev/null --input-file /dev/null
 ```
 
-The tag must name the version in `Cargo.toml` (0.1.0 today) or the version check stops first. If the auth step ever gets a token under `act`, stop the run.
+The tag must name the version in `Cargo.toml` (0.0.1 today) or the version check stops first. If the auth step ever gets a token under `act`, stop the run.

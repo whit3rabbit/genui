@@ -310,7 +310,7 @@ After that, a release is:
 2. Commit.
 3. Push `main`, then `git tag v<version>` and push the tag.
 
-The Swift and TypeScript packages are not published by this workflow. Under `act` (with `--secret-file /dev/null`) the publish job stops at the main check or the auth step (act has no OIDC token), which makes it safe to run with a `push` event whose `ref` is `refs/tags/v0.1.0`.
+The Swift and TypeScript packages are not published by this workflow. Under `act` (with `--secret-file /dev/null`) the publish job stops at the main check or the auth step (act has no OIDC token), which makes it safe to run with a `push` event whose `ref` is `refs/tags/v0.0.1`.
 
 ## License
 
