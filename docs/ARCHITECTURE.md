@@ -188,6 +188,7 @@ Call it once the patch has finished streaming: a half-written `root` would prune
 The bindings sit on that ABI without native code of their own:
 
 - **Swift** (`bindings/swift`): `build-xcframework.sh` builds the static library for each Apple target into `GenuiFFI.xcframework`, exposed as the binary target `CGenui`; `Sources/Genui/Genui.swift` wraps the handles in classes whose `deinit` frees them, and `Types.swift` decodes the JSON. See [SWIFT.md](SWIFT.md).
+- **Kotlin** (`bindings/kotlin`): `crates/genui-jni` is a `cdylib` whose JNI entry points call the `genui_*` functions of `genui-ffi`'s `rlib`; strings cross as UTF-8 `byte[]`. `GenuiLibrary` and `GenuiStream` are `AutoCloseable`, and `Json.kt` reads the JSON without a dependency. See [KOTLIN.md](KOTLIN.md).
 - **TypeScript** (`bindings/typescript`): `genui_ffi.wasm` is instantiated with an empty import object (`src/index.ts:74`), so it has no way to reach the network, files, timers or the page. A panic on `wasm32-unknown-unknown` is a trap, not `GENUI_ERR_PANIC`; the wrapper marks the instance dead after a `WebAssembly.RuntimeError`. See [TYPESCRIPT.md](TYPESCRIPT.md) and [WASM.md](WASM.md).
 
 Rules for changing the ABI (all five places in one commit, when to bump `ABI_VERSION`) are in AGENTS.md section 4.

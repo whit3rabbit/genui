@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/genui-lang", "crates/genui-ffi"]
+members = ["crates/genui-lang", "crates/genui-ffi", "crates/genui-jni"]
 
 [workspace.package]
 version = "0.1.0"

@@ -22,6 +22,7 @@ Times were measured on 2026-12-06 on an Apple M4 Max (14 cores), macOS, cargo an
 | Whole workspace | All of the above except the long random pass | `cargo test --locked` | 3.1 s warm, 8.4 s cold; 59 tests | C compiler |
 | TypeScript (11) | The wasm module imports nothing, 46 conformance cases, prompt, streaming, errors, no leaks, 8-aligned buffers | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
 | TypeScript types | `tsc` over `src/` and `test/` | `cd bindings/typescript && npm run typecheck` (CI: `npx --yes --package typescript@5.8.3 tsc -p .`) | 1.0 s | `tsc` (5.8.3 here) |
+| Kotlin (12) | The same 46 conformance cases, prompt, streaming, the runtime, errors, the JSON reader, through JNI | `cd bindings/kotlin && gradle test`; on a device or emulator `./android-test.sh` | 1 to 2 s warm | JDK 17, Gradle 9; for Android the NDK, `adb` and the Android Rust targets ([KOTLIN.md](KOTLIN.md)) |
 | Swift (8) | The same 46 conformance cases, prompt, streaming, errors through the xcframework | `cd bindings/swift && ./build-xcframework.sh && swift test` | `swift test` 2 to 3 s; the xcframework script 1.7 s warm, its two release builds 9.4 s cold | macOS, Xcode 16 or later, `aarch64-apple-darwin` and `x86_64-apple-darwin` targets |
 
 All of these passed on the date above. The `--locked` flag matches CI: a stale `Cargo.lock` fails instead of being rewritten.
@@ -216,8 +217,9 @@ Covered: ABI version, the 46 conformance cases, a split UTF-8 stream equals batc
 | The header vs the exports | Already `abi.rs`; adding a function means the full list in AGENTS.md section 4 |
 | JS memory, traps, `Uint8Array` views | `bindings/typescript/test/genui.test.ts` |
 | Swift wrapping, `JSONValue` decoding | `bindings/swift/Tests/GenuiTests/GenuiTests.swift` |
+| The JNI shim, Kotlin wrapping, `JsonValue` | `bindings/kotlin/src/test/kotlin/io/github/whit3rabbit/genui/GenuiTest.kt` |
 
-A JSON shape change touches Rust, Swift and TypeScript together (AGENTS.md invariant 6); test it in all three.
+A JSON shape change touches Rust, Swift, Kotlin and TypeScript together (AGENTS.md invariant 6); test it in all of them.
 
 ## 8. Known gaps
 

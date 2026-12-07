@@ -1,0 +1,19 @@
+[package]
+name = "genui-jni"
+description = "JNI entry points over genui-ffi's C ABI, for the Kotlin binding (bindings/kotlin)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Built by bindings/kotlin/build-native.sh and shipped inside the Kotlin package, not on crates.io.
+publish = false
+
+[lib]
+name = "genui_jni"
+# `cdylib` is what the JVM and Android load (libgenui_jni.so / .dylib). genui-ffi stays
+# `staticlib` + `rlib`; this crate links its rlib and calls the `genui_*` functions directly.
+crate-type = ["cdylib"]
+
+[dependencies]
+genui-ffi = { path = "../genui-ffi" }

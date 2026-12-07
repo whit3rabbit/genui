@@ -9,7 +9,7 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeSc
 3. **Streaming equals parsing.** A stream re-parses the whole buffer on each render, so the finished result is exactly a batch render. Do not add incremental state that could make them differ.
 4. **`unchecked` is never valid.** When a regex pattern's meaning could differ between ECMAScript and Rust's `regex`, the answer is `Validation::Unchecked`. Every binding keeps that as its own case.
 5. **The WebAssembly module imports nothing.** A test fails on any import. Do not add a dependency that pulls in `wasm-bindgen`, `getrandom` or a clock.
-6. **The JSON is the wire format.** The C ABI, the Swift types and the TypeScript types all describe the same JSON (`Rendered` plus `state`). Change one and you change all three, plus the README's JSON section and `docs/API.md` (with its JSON Schemas in `docs/schema/`).
+6. **The JSON is the wire format.** The C ABI, the Swift, Kotlin and TypeScript types all describe the same JSON (`Rendered` plus `state`). Change one and you change them all, plus the README's JSON section and `docs/API.md` (with its JSON Schemas in `docs/schema/`).
 7. **Dependencies:** `genui-lang` has `serde`, `serde_json` (`preserve_order`: positional arguments map by schema key order), `indexmap` and `regex`. The bindings have none (no `wasm-bindgen`, no npm packages, no Swift packages). Ask the owner before adding any.
 
 ## 2. Layout
@@ -23,6 +23,8 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeSc
 | `crates/genui-ffi/src/wasm.rs` | `genui_alloc` and `genui_dealloc`, wasm builds only. Kept out of `lib.rs` because `tests/abi.rs` matches `lib.rs` exports against the header |
 | `crates/genui-ffi/include/genui.h` | Hand-written header and contract. `tests/abi.rs` checks that exports equal declarations, and the version and codes; `tests/c_smoke.rs` compiles `tests/c/smoke.c` against it with `-Werror`; `tests/surface.rs` calls every entry point through the C symbols |
 | `bindings/typescript/` | `src/index.ts` (loader and wrapper), `src/types.ts` (JSON types), `build-wasm.sh`, `test/genui.test.ts` |
+| `crates/genui-jni/src/lib.rs` | JNI entry points (`Java_io_github_whit3rabbit_genui_Native_*`) over the `genui_*` functions, a `cdylib`. Raw JNI through the function table by index, no `jni` crate |
+| `bindings/kotlin/` | `src/main/kotlin/io/github/whit3rabbit/genui/{Genui,Types,Json,Native}.kt`, `build-native.sh` (`host`, `android`), `android-test.sh` (JUnit on ART), `src/test/.../GenuiTest.kt` |
 | `bindings/swift/` | `Package.swift` (binary target `CGenui`), `build-xcframework.sh`, `Sources/Genui/{Genui,Types}.swift`, `Tests/GenuiTests` (Swift Testing) |
 | `.github/workflows/` | `ci.yml` (jobs `test`, `msrv`, `typescript` on Linux; `swift` on macOS; callable by `publish.yml`), `publish.yml` (crates.io on `v*` tags from `main`; the `CARGO_REGISTRY_TOKEN` secret if set, else trusted publishing) |
 
@@ -37,6 +39,7 @@ cargo clippy --locked -p genui-ffi --lib --target wasm32-unknown-unknown -- -D w
 cargo test --locked
 (cd bindings/typescript && npm test && npx --yes --package typescript@5.8.3 tsc -p .)
 (cd bindings/swift && ./build-xcframework.sh && swift test --scratch-path "${TMPDIR:-/tmp}/genui-swift")
+(cd bindings/kotlin && gradle test)
 ```
 
 `npm run typecheck` needs a `tsc` on the path (the package installs none); the `npx` line is what CI runs. After touching `eval.rs`, `value.rs` or a limit, also run CI's release random pass:
@@ -56,7 +59,8 @@ To add a function, change all of these in the same commit:
 2. Its declaration and comment in `genui.h`. `tests/abi.rs` fails until both exist.
 3. The `Exports` interface and a method in `bindings/typescript/src/index.ts`, and a test.
 4. A method in `bindings/swift/Sources/Genui/Genui.swift`, and a test.
-5. The C ABI table in `docs/API.md` section 6 and the export table in `docs/WASM.md`.
+5. A `Java_io_github_whit3rabbit_genui_Native_*` function in `crates/genui-jni/src/lib.rs`, its `external` declaration in `bindings/kotlin/.../Native.kt`, a method in `Genui.kt`, and a test.
+6. The C ABI table in `docs/API.md` section 6 and the export table in `docs/WASM.md`.
 
 Bump `ABI_VERSION`, `GENUI_ABI_VERSION`, and `ABI_VERSION` in `index.ts` when a meaning or a JSON shape changes. A new function alone does not bump it.
 
@@ -119,7 +123,11 @@ Ownership rules hold everywhere:
 - **`build-xcframework.sh` deletes the xcframework before rebuilding.** A concurrent `swift build` of a dependent package then fails with "does not contain a binary artifact".
 - **Use `swift test --scratch-path <tmp>`** to keep `.build` out of a checkout other sessions share.
 - **Swift `JSONValue`:** numbers are `Double` (integers past 2^53 lose precision) and `.object` is a `Dictionary` (prop and state order is lost). Decoding failures throw `DecodingError`, not `GenuiError`.
-- **NUL:** every C-string argument refuses a NUL in both bindings, but `push` sends bytes with a length, so a NUL in a pushed chunk reaches the parser.
+- **JNI (`crates/genui-jni`)** calls JNI through the function table by index (`GET_ARRAY_LENGTH = 171` and so on). The indices are fixed by the JNI specification; count them from the JDK's `jni.h`, not by a naive split of the NDK's, whose comments hold a `;` and shift every later entry by one.
+- **Kotlin strings cross JNI as UTF-8 `byte[]`**, never `jstring` (modified UTF-8 differs for NUL and non-BMP characters). An unpaired surrogate is refused, since `encodeToByteArray()` would otherwise replace it.
+- **Kotlin data classes generate their own `toString`**, overriding the sealed parent's: `JsonValue` writes JSON through `toJson()`, not `toString()`.
+- **Kotlin overloads:** inside `GenuiStream`, a top-level `dispatch(json)` loses to the member `dispatch(pointer, ...)`. The decoders are named `decode*`.
+- **NUL:** every C-string argument refuses a NUL in every binding, but `push` sends bytes with a length, so a NUL in a pushed chunk reaches the parser.
 - **Tauri:** `pub` `#[tauri::command]` functions cannot live in the crate root `lib.rs` (E0255); `OpenerExt::open_url` from Rust ignores the opener capability scope, so the host's own `https` check is the only one (docs/RUST.md).
 
 ### Tests
