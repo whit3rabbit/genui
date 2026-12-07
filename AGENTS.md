@@ -1,6 +1,6 @@
 # AGENTS.md: genui
 
-genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeScript (WebAssembly). Users and the public API are in [README.md](README.md); the full documentation is in [docs/](docs/README.md) (ARCHITECTURE.md for internals, API.md for the wire format and JSON schemas, TESTING.md for every suite). This file holds the rules and the lessons for changing it.
+genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift, TypeScript (WebAssembly) and Python (`ctypes`). Users and the public API are in [README.md](README.md); the full documentation is in [docs/](docs/README.md) (ARCHITECTURE.md for internals, API.md for the wire format and JSON schemas, TESTING.md for every suite). This file holds the rules and the lessons for changing it.
 
 ## 1. Invariants
 
@@ -9,8 +9,8 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeSc
 3. **Streaming equals parsing.** A stream re-parses the whole buffer on each render, so the finished result is exactly a batch render. Do not add incremental state that could make them differ.
 4. **`unchecked` is never valid.** When a regex pattern's meaning could differ between ECMAScript and Rust's `regex`, the answer is `Validation::Unchecked`. Every binding keeps that as its own case.
 5. **The WebAssembly module imports nothing.** A test fails on any import. Do not add a dependency that pulls in `wasm-bindgen`, `getrandom` or a clock.
-6. **The JSON is the wire format.** The C ABI, the Swift types and the TypeScript types all describe the same JSON (`Rendered` plus `state`). Change one and you change all three, plus the README's JSON section and `docs/API.md` (with its JSON Schemas in `docs/schema/`).
-7. **Dependencies:** `genui-lang` has `serde`, `serde_json` (`preserve_order`: positional arguments map by schema key order), `indexmap` and `regex`. The bindings have none (no `wasm-bindgen`, no npm packages, no Swift packages). Ask the owner before adding any.
+6. **The JSON is the wire format.** The C ABI, the Swift types, the TypeScript types and the Python `TypedDict`s all describe the same JSON (`Rendered` plus `state`). Change one and you change them all, plus the README's JSON section and `docs/API.md` (with its JSON Schemas in `docs/schema/`).
+7. **Dependencies:** `genui-lang` has `serde`, `serde_json` (`preserve_order`: positional arguments map by schema key order), `indexmap` and `regex`. The bindings have none (no `wasm-bindgen`, no npm packages, no Swift packages, no Python packages: `ctypes` only). Ask the owner before adding any.
 
 ## 2. Layout
 
@@ -24,6 +24,7 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeSc
 | `crates/genui-ffi/include/genui.h` | Hand-written header and contract. `tests/abi.rs` checks that exports equal declarations, and the version and codes; `tests/c_smoke.rs` compiles `tests/c/smoke.c` against it with `-Werror`; `tests/surface.rs` calls every entry point through the C symbols |
 | `bindings/typescript/` | `src/index.ts` (loader and wrapper), `src/types.ts` (JSON types), `build-wasm.sh`, `test/genui.test.ts` |
 | `bindings/swift/` | `Package.swift` (binary target `CGenui`), `build-xcframework.sh`, `Sources/Genui/{Genui,Types}.swift`, `Tests/GenuiTests` (Swift Testing) |
+| `bindings/python/` | `genui/__init__.py` (`ctypes` loader and wrapper), `genui/_types.py` (JSON `TypedDict`s), `build-lib.sh` (shared library into `genui/`), `tests/test_genui.py` (`unittest`) |
 | `.github/workflows/` | `ci.yml` (jobs `test`, `msrv`, `typescript` on Linux; `swift` on macOS; callable by `publish.yml`), `publish.yml` (crates.io on `v*` tags from `main`; the `CARGO_REGISTRY_TOKEN` secret if set, else trusted publishing) |
 
 ## 3. Commands
@@ -37,6 +38,7 @@ cargo clippy --locked -p genui-ffi --lib --target wasm32-unknown-unknown -- -D w
 cargo test --locked
 (cd bindings/typescript && npm test && npx --yes --package typescript@5.8.3 tsc -p .)
 (cd bindings/swift && ./build-xcframework.sh && swift test --scratch-path "${TMPDIR:-/tmp}/genui-swift")
+(cd bindings/python && ./build-lib.sh && python3 -m unittest discover -s tests -v)
 ```
 
 `npm run typecheck` needs a `tsc` on the path (the package installs none); the `npx` line is what CI runs. After touching `eval.rs`, `value.rs` or a limit, also run CI's release random pass:
@@ -56,9 +58,10 @@ To add a function, change all of these in the same commit:
 2. Its declaration and comment in `genui.h`. `tests/abi.rs` fails until both exist.
 3. The `Exports` interface and a method in `bindings/typescript/src/index.ts`, and a test.
 4. A method in `bindings/swift/Sources/Genui/Genui.swift`, and a test.
-5. The C ABI table in `docs/API.md` section 6 and the export table in `docs/WASM.md`.
+5. Its entry in `_SIGNATURES` and a method in `bindings/python/genui/__init__.py`, and a test.
+6. The C ABI table in `docs/API.md` section 6 and the export table in `docs/WASM.md`.
 
-Bump `ABI_VERSION`, `GENUI_ABI_VERSION`, and `ABI_VERSION` in `index.ts` when a meaning or a JSON shape changes. A new function alone does not bump it.
+Bump `ABI_VERSION`, `GENUI_ABI_VERSION`, `ABI_VERSION` in `index.ts`, and `ABI_VERSION` in `bindings/python/genui/__init__.py` when a meaning or a JSON shape changes. A new function alone does not bump it.
 
 Ownership rules hold everywhere:
 - Arguments are borrowed.
@@ -118,6 +121,7 @@ Ownership rules hold everywhere:
 - **A SwiftPM path dependency's identity is the folder name**: consumers write `.product(name: "Genui", package: "swift")`.
 - **`build-xcframework.sh` deletes the xcframework before rebuilding.** A concurrent `swift build` of a dependent package then fails with "does not contain a binary artifact".
 - **Use `swift test --scratch-path <tmp>`** to keep `.build` out of a checkout other sessions share.
+- **Python loads a `cdylib` the manifest does not declare.** `build-lib.sh` uses `cargo rustc --crate-type cdylib`, like `build-wasm.sh`, and `cargo test` does not rebuild it. Every function needs `argtypes`/`restype` in `_SIGNATURES`: without them `ctypes` passes and returns pointers as 32-bit `int`.
 - **Swift `JSONValue`:** numbers are `Double` (integers past 2^53 lose precision) and `.object` is a `Dictionary` (prop and state order is lost). Decoding failures throw `DecodingError`, not `GenuiError`.
 - **NUL:** every C-string argument refuses a NUL in both bindings, but `push` sends bytes with a length, so a NUL in a pushed chunk reaches the parser.
 - **Tauri:** `pub` `#[tauri::command]` functions cannot live in the crate root `lib.rs` (E0255); `OpenerExt::open_url` from Rust ignores the opener capability scope, so the host's own `https` check is the only one (docs/RUST.md).

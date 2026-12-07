@@ -85,9 +85,9 @@ From each area's `README.md` in the fixtures:
 | `state` | 5 | Auto-declared `$names`, bindings, form scope (with `interactions.json`), validation rules |
 | `streaming` | 4 | Chunked text equals batch text, Appendix A |
 
-### What the Swift and TypeScript suites run
+### What the Swift, TypeScript and Python suites run
 
-`bindings/typescript/test/genui.test.ts` ("conformance program cases render as expected") and `bindings/swift/Tests/GenuiTests/GenuiTests.swift` (`conformanceProgramCases`) walk the same folders and skip a case that:
+`bindings/typescript/test/genui.test.ts` ("conformance program cases render as expected") `bindings/swift/Tests/GenuiTests/GenuiTests.swift` (`conformanceProgramCases`) and `bindings/python/tests/test_genui.py` (`Conformance.test_program_cases`) walk the same folders and skip a case that:
 
 | Skipped when | Cases | Why |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ From each area's `README.md` in the fixtures:
 | Has `validation.json` | 1 | No program to render |
 | `input.oui` contains `@Upper` | 3 (`evaluation/010`, `evaluation/011`, `errors/014`) | The C ABI has no host callback for custom functions yet (README, "Not done") |
 
-That leaves 46 (TypeScript prints `# 46 cases`; the Swift test prints no count). Both assert at least 30 ran. They compare `root`, `incomplete`, `unresolved` and `orphans` as sets, error codes as a sorted list, and `state` when expected. They do not compare `statementId` or `errorObjects`, and do not run the round trip.
+That leaves 46 (TypeScript prints `# 46 cases`, Python `46 conformance cases`; the Swift test prints no count). All three assert at least 30 ran. They compare `root`, `incomplete`, `unresolved` and `orphans` as sets, error codes as a sorted list, and `state` when expected. They do not compare `statementId` or `errorObjects`, and do not run the round trip.
 
 ## 3. Random inputs (`crates/genui-lang/tests/random.rs`)
 
@@ -203,6 +203,15 @@ Swift Testing, 8 tests. `build-xcframework.sh` builds release static libraries f
 
 Covered: ABI version, the 46 conformance cases, a split UTF-8 stream equals batch, user state and actions as data, prompt byte-identity, merge and validate (including `unchecked`), error codes, and a stream outliving its library. The prompt test passes no options, unlike the Rust and TypeScript tests (`{ tools: spec.tools }`): the options merge over the spec, which already holds `tools`, and re-encoding them through `JSONSerialization` would reorder keys. There is no leak test on the Swift side.
 
+### Python (`bindings/python/tests/test_genui.py`)
+
+`unittest`, 16 tests: `./build-lib.sh && python3 -m unittest discover -s tests -v` in `bindings/python`. `build-lib.sh` builds `genui-ffi` with `cargo rustc --release --crate-type cdylib` and copies the shared library next to the package; re-run it after any Rust change.
+
+Covered: ABI version, the 46 conformance cases, prompt byte-identity (spec as text and as a dict), a split UTF-8 stream equals batch, user state, actions as data, merge and validate (including `unchecked`), the runtime test of the TypeScript and Swift suites, error codes, NUL and lone-surrogate refusal on every C-string argument, closed handles, and closing a library while four threads render.
+
+- **Ownership test**: wraps `genui_string_free` and the two handle frees with counters, then checks one string free per returned string (none for a call refused in Python or failed in the library) and one handle free per handle, whether closed twice or collected.
+- **Leak test**: 100 warm-up rounds of every call, error paths included, then 2,000 more; peak RSS (`ru_maxrss`) must grow less than 4 MiB. With `genui_string_free` made a no-op it grows about 18 MB and fails, so it catches a leaked string per call, not a few bytes.
+
 ## 7. Adding a regression test
 
 | The bug is in | Put the test in |
@@ -217,7 +226,7 @@ Covered: ABI version, the 46 conformance cases, a split UTF-8 stream equals batc
 | JS memory, traps, `Uint8Array` views | `bindings/typescript/test/genui.test.ts` |
 | Swift wrapping, `JSONValue` decoding | `bindings/swift/Tests/GenuiTests/GenuiTests.swift` |
 
-A JSON shape change touches Rust, Swift and TypeScript together (AGENTS.md invariant 6); test it in all three.
+A JSON shape change touches Rust, Swift, TypeScript and Python together (AGENTS.md invariant 6); test it in all four.
 
 ## 8. Known gaps
 
