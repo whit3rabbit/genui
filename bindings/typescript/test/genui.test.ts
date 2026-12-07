@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { ErrorCode, Genui, GenuiError, isAction, isComponent, loadGenui } from "../src/index.ts";
+import type { Dispatch, ToolCall } from "../src/types.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const wasmPath = join(here, "../genui_ffi.wasm");
@@ -267,4 +269,202 @@ test("genui_alloc returns 8-aligned buffers", async () => {
     taken.push([ptr, len]);
   }
   for (const [ptr, len] of taken) x.genui_dealloc(ptr, len);
+});
+
+// Level 2 (interactions.json), ported from `interactions` in crates/genui-lang/tests/
+// conformance.rs. The Rust harness finds a clicked or typed component through the parsed
+// statement (its type and first argument). The bindings have no parser API, so this reads
+// the statement line from input.oui instead (`id = Button("Label"`), which every level 2
+// fixture satisfies, and takes the first argument's prop name from the library's
+// `schema.$defs[type].properties` key order, as `Library` does.
+const libraryJson = JSON.parse(librarySpec) as {
+  schema: { $defs: { [type: string]: { properties?: { [prop: string]: Json } } } };
+};
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Obj = { [key: string]: Json };
+
+interface Located {
+  pointer: string;
+  form: string | null;
+  props: Obj;
+}
+
+function locate(id: string, input: string, root: Json): Located | null {
+  const esc = id.replace(/[$]/g, "\\$&");
+  const m = new RegExp(`^${esc}\\s*=\\s*([A-Za-z_]\\w*)\\(\\s*("(?:[^"\\\\]|\\\\.)*")`, "m").exec(input);
+  if (!m) return null;
+  const type = m[1];
+  const first = JSON.parse(m[2]) as string;
+  const props = libraryJson.schema.$defs[type]?.properties;
+  if (!props) return null;
+  const key = Object.keys(props)[0];
+  const walk = (v: Json, ptr: string, form: string | null): Located | null => {
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) {
+        const r = walk(v[i], `${ptr}/${i}`, form);
+        if (r) return r;
+      }
+      return null;
+    }
+    if (v === null || typeof v !== "object") return null;
+    if (typeof v.type !== "string" || !("props" in v)) return null;
+    const p = v.props as Obj;
+    if (v.type === type && p[key] === first) return { pointer: ptr, form, props: p };
+    const inner = v.type === "Form" ? (typeof p.name === "string" ? p.name : null) : form;
+    for (const [k, x] of Object.entries(p)) {
+      const r = walk(x, `${ptr}/props/${k}`, inner);
+      if (r) return r;
+    }
+    return null;
+  };
+  return walk(root, "", null);
+}
+
+/** Replays one case; returns the differences (empty when it conforms). */
+function replay(input: string, c: Obj): string[] {
+  const list = (c.interactions ?? []) as Obj[];
+  const expected = c.expected as Obj;
+  const tools = new Map<string, Json>();
+  const calls: Obj[] = [];
+  const events: Obj[] = [];
+  const diffs: string[] = [];
+  const lib = genui.library(librarySpec);
+  const s = lib.stream();
+  // Answers due calls depth first, as the Rust harness does: each answer's new calls run
+  // before the next pending one.
+  const pump = (due: ToolCall[]) => {
+    const pending = [...due].reverse();
+    let call: ToolCall | undefined;
+    while ((call = pending.pop())) {
+      let d: Dispatch;
+      if (tools.has(call.tool)) {
+        const entry = { tool: call.tool, args: call.args };
+        // Consecutive identical calls count once.
+        if (!isDeepStrictEqual(calls.at(-1), entry)) calls.push(entry);
+        d = s.toolResult(call.id, tools.get(call.tool)!);
+      } else {
+        d = s.toolError(call.id, `tool-not-found: no tool \`${call.tool}\``);
+      }
+      events.push(...(d.events as unknown as Obj[]));
+      pending.push(...[...d.calls].reverse());
+    }
+  };
+  try {
+    // `tool` interactions before the first user interaction apply before mount.
+    let first = list.findIndex((i) => !("tool" in i));
+    if (first < 0) first = list.length;
+    for (const i of list.slice(0, first)) tools.set(i.tool as string, i.result);
+    s.push(input);
+    s.finish();
+    pump(s.toolCalls().calls);
+
+    for (const i of list.slice(first)) {
+      const root = s.finish().root as Json;
+      if ("tool" in i) {
+        tools.set(i.tool as string, i.result);
+      } else if (typeof i.click === "string") {
+        const at = locate(i.click, input, root);
+        if (!at) {
+          diffs.push(`click: \`${i.click}\` is not rendered`);
+          continue;
+        }
+        const label = typeof at.props.label === "string" ? at.props.label : "";
+        const pointer = "action" in at.props ? `${at.pointer}/props/action` : null;
+        try {
+          const d = s.dispatch(pointer, { form: at.form ?? undefined, label });
+          events.push(...(d.events as unknown as Obj[]));
+          pump(d.calls);
+        } catch (e) {
+          diffs.push(`click \`${i.click}\`: ${e}`);
+        }
+      } else if (Array.isArray(i.type)) {
+        const [id, text] = i.type as [string, Json];
+        const at = locate(id, input, root);
+        if (!at) {
+          diffs.push(`type: \`${id}\` is not rendered`);
+          continue;
+        }
+        const value = at.props.value;
+        const binding =
+          value !== null && typeof value === "object" && !Array.isArray(value) ? value.$binding : undefined;
+        if (typeof binding === "string") {
+          s.setState(binding, text);
+        } else {
+          const name = typeof at.props.name === "string" ? at.props.name : "";
+          s.setField(at.form, name, text, "input");
+        }
+        pump(s.toolCalls().calls);
+      }
+    }
+
+    // Events in order, each on the keys it lists; `"formName": null` is absent or null.
+    const want = (expected.events ?? []) as Obj[];
+    const same =
+      want.length === events.length &&
+      want.every((w, n) => Object.entries(w).every(([k, v]) => isDeepStrictEqual(events[n][k] ?? null, v)));
+    if (!same) diffs.push(`events: expected ${JSON.stringify(want)}, got ${JSON.stringify(events)}`);
+    if (expected.state) {
+      const state = s.finish().state as Obj;
+      for (const [k, v] of Object.entries(expected.state as Obj)) {
+        const got = state[k] ?? null;
+        if (!isDeepStrictEqual(got, v)) diffs.push(`state ${k}: expected ${JSON.stringify(v)}, got ${JSON.stringify(got)}`);
+      }
+    }
+    if ("toolCalls" in expected && !isDeepStrictEqual(expected.toolCalls, calls)) {
+      diffs.push(`toolCalls: expected ${JSON.stringify(expected.toolCalls)}, got ${JSON.stringify(calls)}`);
+    }
+  } finally {
+    s.free();
+    lib.free();
+  }
+  return diffs;
+}
+
+function interactionCases(): { where: string; input: string; c: Obj }[] {
+  const out = [];
+  for (const area of readdirSync(join(fixtures, "1.0"), { withFileTypes: true })) {
+    if (!area.isDirectory()) continue;
+    for (const name of readdirSync(join(fixtures, "1.0", area.name)).sort()) {
+      const dir = join(fixtures, "1.0", area.name, name);
+      const file = join(dir, "interactions.json");
+      if (!existsSync(file)) continue;
+      out.push({
+        where: `${area.name}/${name}`,
+        input: readFileSync(join(dir, "input.oui"), "utf8"),
+        c: JSON.parse(readFileSync(file, "utf8")) as Obj,
+      });
+    }
+  }
+  return out;
+}
+
+test("conformance level 2: every interactions.json case replays as expected", () => {
+  const cases = interactionCases();
+  for (const { where, input, c } of cases) {
+    assert.deepEqual(replay(input, c), [], where);
+  }
+  assert.equal(cases.length, 12);
+});
+
+test("conformance level 2: the replay reports a changed expectation", () => {
+  const cases = new Map(interactionCases().map((x) => [x.where, x]));
+  const set = (o: Obj, path: (string | number)[], v: Json) => {
+    let at: Json = o;
+    for (const k of path.slice(0, -1)) at = (at as Obj)[k as string];
+    (at as Obj)[path.at(-1) as string] = v;
+  };
+  const q = cases.get("actions/006-query-rerun-on-state")!;
+  for (const [path, wrong] of [
+    [["expected", "state", "$status"], "open"],
+    [["expected", "toolCalls", 1, "args", "status"], "open"],
+    [["expected", "events"], [{ type: "open_url" }]],
+  ] as [(string | number)[], Json][]) {
+    const c = structuredClone(q.c);
+    set(c, path, wrong);
+    assert.notDeepEqual(replay(q.input, c), [], `${path.join("/")} change not detected`);
+  }
+  const f = cases.get("state/003-form-scope")!;
+  const c = structuredClone(f.c);
+  set(c, ["expected", "events", 0, "formName"], null);
+  assert.notDeepEqual(replay(f.input, c), [], "formName change not detected");
 });

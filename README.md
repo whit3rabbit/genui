@@ -233,12 +233,12 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | --- | --- |
 | Level 1 fixtures (parse, render, errors, state, merge, streaming), Rust | 59 of 59 |
 | Level 1 program cases through Swift and through WebAssembly | The cases without streaming chunks, a patch, rules, or `@Upper` (46 when the TypeScript suite counts them) |
-| Level 2 (`interactions.json`, running actions), Rust | 12 of 12, with test renderers for `Form`, `Input` and `Button` |
+| Level 2 (`interactions.json`, running actions), Rust, Swift and WebAssembly | 12 of 12 in each, with test renderers for `Form`, `Input` and `Button` |
 | System prompt vs lang-core | Byte-identical on swift-lang's shared fixture, from Rust, Swift, and WebAssembly |
 | Every prefix of every fixture, streamed | Renders without panicking |
 | Random inputs (`tests/random.rs`) | 3000 per test run, 100,000 in CI, 500,000 passed once in release |
 
-Level 2 runs in Rust only. The Swift and TypeScript suites call every runtime entry point but do not replay `interactions.json`.
+Level 2 runs in Rust, Swift and TypeScript. The binding replays locate components from the statement text in `input.oui`, since the bindings have no parser API (docs/TESTING.md section 8).
 
 ## Not done
 

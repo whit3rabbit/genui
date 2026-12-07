@@ -193,15 +193,16 @@ Without a C compiler the test fails; it never skips.
 - Streaming split inside a UTF-8 character equals a batch render; user state survives; actions are data; the prompt is byte-identical to `expected-prompt.txt`.
 - Errors carry code and message and leave the instance usable; a double `free` is safe; freeing the library before its stream is safe.
 - **Leak test** ("memory stays flat across many calls"): a separate instance runs 50 warm-up rounds of every call (error paths included), records `memory.buffer.byteLength`, runs 2,000 more and requires the same length. A missed `genui_dealloc` or `genui_string_free` grows memory. Memory grows in 64 KiB pages and the allocator reuses free space, so a leak of a few bytes per round might not cross a page in 2,000 rounds; a leaked string or handle per call does.
+- Level 2: every `interactions.json` case (12) replays as in section 2, and a changed state value, tool call, event or `formName` fails.
 - `genui_alloc` returns 8-aligned buffers for sizes 0 to 100. This passed with the old alignment of 1 too (the allocator aligns anyway), so it guards the contract, not a reproduced bug.
 
 `build-wasm.sh` copies from `target/wasm32-unknown-unknown/wasm/` under the repo root, so it does not follow `CARGO_TARGET_DIR`.
 
 ### Swift (`bindings/swift/Tests/GenuiTests/GenuiTests.swift`)
 
-Swift Testing, 8 tests. `build-xcframework.sh` builds release static libraries for both macOS architectures, joins them with `lipo`, and adds iOS slices only when `aarch64-apple-ios` and `aarch64-apple-ios-sim` are installed (here they are not: "macOS slice only"). Re-run it after any Rust change: `swift test` links the xcframework as it is.
+Swift Testing, 11 tests. `build-xcframework.sh` builds release static libraries for both macOS architectures, joins them with `lipo`, and adds iOS slices only when `aarch64-apple-ios` and `aarch64-apple-ios-sim` are installed (here they are not: "macOS slice only"). Re-run it after any Rust change: `swift test` links the xcframework as it is.
 
-Covered: ABI version, the 46 conformance cases, a split UTF-8 stream equals batch, user state and actions as data, prompt byte-identity, merge and validate (including `unchecked`), error codes, and a stream outliving its library. The prompt test passes no options, unlike the Rust and TypeScript tests (`{ tools: spec.tools }`): the options merge over the spec, which already holds `tools`, and re-encoding them through `JSONSerialization` would reorder keys. There is no leak test on the Swift side.
+Covered: ABI version, the 46 conformance cases, a split UTF-8 stream equals batch, user state and actions as data, prompt byte-identity, merge and validate (including `unchecked`), error codes, a stream outliving its library, the runtime entry points, and the 12 level 2 cases with a check that a changed expectation fails. The prompt test passes no options, unlike the Rust and TypeScript tests (`{ tools: spec.tools }`): the options merge over the spec, which already holds `tools`, and re-encoding them through `JSONSerialization` would reorder keys. There is no leak test on the Swift side.
 
 ## 7. Adding a regression test
 
@@ -222,7 +223,7 @@ A JSON shape change touches Rust, Swift and TypeScript together (AGENTS.md invar
 ## 8. Known gaps
 
 - **An `unchecked` validation case passes.** In `run_case`, any `Validation::Unchecked` in `validation.json` returns `Err`, counted as `PARTIAL`, and the test asserts only on failures. It also discards that case's other diffs. Today it prints `0 partial`; check the `--nocapture` line after touching `rules.rs`.
-- Level 2 (`interactions.json`, 12 cases) runs in Rust only; the Swift and TypeScript runtime tests are hand-written, not fixture replays.
+- Level 2 (`interactions.json`, 12 cases) runs in Rust, Swift and TypeScript. The bindings have no parser API, so their replays find a clicked or typed component from the statement line in `input.oui` (`id = Button("Label"`) instead of the parsed statement; a fixture whose statement does not start that way would not be found. Swift takes the first argument's prop name from `components[type].signature`, since `JSONValue` loses the schema's key order, and walks props in sorted order, so with two equal matches it could pick a different component than Rust (no fixture has two).
 - The binding suites compare error codes only, not `statementId` or `errorObjects`.
 - `random.rs` seeds only from `input.oui`; streaming and editing fixtures are not mutated, and `merge` always gets the same patch.
 - Only two limits tests run on the 2 MiB stack; `deep_nesting_drops_the_statement` runs on the test harness's own thread.

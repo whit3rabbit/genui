@@ -127,4 +127,4 @@ Ownership rules hold everywhere:
 - **`GENUI_RANDOM_ONLY=N` with N at or above `GENUI_RANDOM_CASES`** runs nothing and passes. Re-vendoring fixtures changes what the even case numbers generate, so copy a failing input into a test, not just its number.
 - **An unchecked validation result counts as "partial" in `conformance.rs`**, not a failure. Read the `--nocapture` summary after touching `rules.rs`.
 - **The 100,000-case random pass runs in release**, where overflow checks are off; only the 3000 debug cases check them.
-- **The binding conformance tests compare error codes only**, not `statementId`; level 2 (`interactions.json`) runs in Rust only (`conformance.rs`, `interactions`). Gaps are listed in docs/TESTING.md section 8.
+- **The binding conformance tests compare error codes only**, not `statementId`; level 2 (`interactions.json`) runs in Rust (`conformance.rs`, `interactions`), Swift and TypeScript; the binding replays find components from the statement text in `input.oui`. Gaps are listed in docs/TESTING.md section 8.
