@@ -158,6 +158,21 @@ test("memory stays flat across many calls", async () => {
     s.render();
     s.finish();
     s.free();
+    const r = lib.stream();
+    r.push('t = Query("q", {}, {})\nm = Mutation("w", {})\nroot = Stack([Button("Go", Action([@Run(m)]))])');
+    r.finish();
+    const due = r.toolCalls();
+    r.toolResult(due.calls[0].id, { n: 1 });
+    r.setField("f", "note", "x", "input");
+    const d = r.dispatch("/props/children/0/props/action", { form: "f" });
+    r.toolError(d.calls[0].id, "boom");
+    r.invalidate("t");
+    try {
+      r.dispatch("/nowhere");
+    } catch {
+      // expected: no action there
+    }
+    r.free();
     lib.prompt({ bindings: true });
     lib.render("root = Stack([");
     try {
@@ -176,6 +191,63 @@ test("memory stays flat across many calls", async () => {
   const before = exports.memory.buffer.byteLength;
   for (let i = 0; i < 2000; i++) round();
   assert.equal(exports.memory.buffer.byteLength, before, "memory grew: something is not freed");
+});
+
+test("runtime: queries, a mutation that suspends an action, form state", () => {
+  const lib = genui.library(librarySpec);
+  const s = lib.stream();
+  try {
+    s.push(
+      '$title = "Bug"\nt = Query("list", {}, {n: 0})\nm = Mutation("create", {title: $title})\n' +
+        'root = Stack([Metric("N", t.n), Form("f", [Input("note", "Note")]), ' +
+        'Button("Go", Action([@Run(m), @Set($title, m.data.title), @ToAssistant("Done")]))])',
+    );
+    assert.deepEqual(s.toolCalls().calls, [], "nothing runs before finish");
+    s.finish();
+    const due = s.toolCalls();
+    assert.equal(due.calls.length, 1);
+    assert.equal(due.calls[0].kind, "query");
+    assert.equal(due.queries.t.loading, true);
+    s.toolResult(due.calls[0].id, { n: 4 });
+    const root = s.finish().root;
+    assert.ok(root && isComponent(root));
+    assert.equal(s.finish().state.$title, "Bug");
+
+    s.setField("f", "note", "hi", "input");
+    const pointer = "/props/children/2/props/action";
+    const started = s.dispatch(pointer, { form: "f" });
+    assert.deepEqual(started.events, []);
+    assert.equal(started.calls[0].kind, "mutation");
+    assert.deepEqual(started.calls[0].args, { title: "Bug" });
+    // A second click while the mutation runs is refused.
+    assert.equal(s.dispatch(pointer, { form: "f" }).errors.length, 1);
+    const done = s.toolResult(started.calls[0].id, { title: "Fixed" });
+    assert.equal(done.events.length, 1);
+    assert.equal(done.events[0].humanFriendlyMessage, "Done");
+    assert.equal(done.events[0].formName, "f");
+    assert.deepEqual(done.events[0].formState, {
+      f: { note: { value: "hi", componentType: "input" } },
+    });
+    assert.equal(s.finish().state.$title, "Fixed", "@Set read the mutation's data");
+
+    const label = s.dispatch(null, { label: "Hello" });
+    assert.equal(label.events[0].type, "continue_conversation");
+    assert.equal(label.events[0].humanFriendlyMessage, "Hello");
+
+    s.invalidate("t");
+    assert.equal(s.toolCalls().queries.t.refetching, true);
+    const failed = s.toolError(due.calls[0].id + 100, "ignored");
+    assert.deepEqual(failed.events, []);
+
+    assert.throws(
+      () => s.dispatch("/props/children/0"),
+      (e: unknown) => e instanceof GenuiError && e.code === ErrorCode.invalidArgument,
+    );
+    assert.throws(() => s.toolResult(-1, null), GenuiError);
+  } finally {
+    s.free();
+    lib.free();
+  }
 });
 
 test("genui_alloc returns 8-aligned buffers", async () => {

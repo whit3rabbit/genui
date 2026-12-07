@@ -63,6 +63,16 @@ int main(int argc, char **argv) {
     CHECK(out && strstr(out, "\"type\":\"Card\"") != NULL);
     CHECK(out && strstr(out, "\"errors\":[]") != NULL);
     genui_string_free(out);
+    /* The runtime: no action on a Card, so a NULL pointer sends the label. */
+    CHECK(genui_stream_tool_calls(s, &out) == GENUI_OK);
+    genui_string_free(out);
+    CHECK(genui_stream_set_field(s, NULL, "note", "\"x\"", "input") == GENUI_OK);
+    CHECK(genui_stream_dispatch(s, NULL, NULL, "Hi", &out) == GENUI_OK);
+    CHECK(out && strstr(out, "\"humanFriendlyMessage\":\"Hi\"") != NULL);
+    genui_string_free(out);
+    CHECK(genui_stream_tool_result(s, 1, "null", NULL, &out) == GENUI_OK);
+    genui_string_free(out);
+    CHECK(genui_stream_invalidate(s, "q") == GENUI_OK);
     genui_stream_free(s);
 
     CHECK(genui_validate("\"x\"", "{\"minLength\": 3}", &out) == GENUI_OK);

@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use genui_lang::{merge, prepare, serialize, Document, Library, NoHost, Stream};
+use genui_lang::{merge, prepare, serialize, Document, Library, NoHost, Stream, ToolCall, Value};
 
 /// xorshift64*: deterministic and dependency-free.
 struct Rng(u64);
@@ -173,13 +173,69 @@ fn check(lib: &Library, text: &str, case: usize) {
         s.push(chunk);
         let _ = s.render(lib, &NoHost);
     }
-    let _ = s.finish(lib, &NoHost);
+    let done = s.finish(lib, &NoHost);
+    runtime(lib, &mut s, &done.root);
     let _ = merge(text, "root = Card(\"x\")\nb = null");
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "case {case} took {:?}: {text:?}",
         started.elapsed()
     );
+}
+
+/// Drives the runtime: answers every tool call (its own arguments as the result, or an
+/// error), clicks every action in the tree, and answers what that starts. Uses no randomness,
+/// so the generated inputs stay the same.
+fn runtime(lib: &Library, s: &mut Stream, root: &serde_json::Value) {
+    fn actions(v: &serde_json::Value, ptr: String, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::Object(m) => {
+                if m.get("actions").is_some_and(serde_json::Value::is_array) {
+                    out.push(ptr.clone());
+                }
+                for (k, x) in m {
+                    let k = k.replace('~', "~0").replace('/', "~1");
+                    actions(x, format!("{ptr}/{k}"), out);
+                }
+            }
+            serde_json::Value::Array(a) => {
+                for (i, x) in a.iter().enumerate() {
+                    actions(x, format!("{ptr}/{i}"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut pending: Vec<ToolCall> = s.tool_calls(lib, &NoHost);
+    let mut answered = 0;
+    let mut answer = |s: &mut Stream, pending: &mut Vec<ToolCall>| {
+        while let Some(c) = pending.pop() {
+            answered += 1;
+            if answered > 64 {
+                return;
+            }
+            let r = if c.id % 3 == 0 {
+                Err("tool-error: no".to_string())
+            } else {
+                Ok(Value::from_json(&c.args))
+            };
+            pending.extend(s.tool_result(lib, &NoHost, c.id, r).calls);
+        }
+    };
+    answer(s, &mut pending);
+    let mut found = Vec::new();
+    actions(root, String::new(), &mut found);
+    for p in found.iter().take(16) {
+        // Pointers into "props" of a summary node, or into an action's own steps, may name no
+        // action once state changed: an error, never a panic.
+        if let Ok(d) = s.dispatch(lib, &NoHost, Some(p), Some("f"), "x") {
+            pending.extend(d.calls);
+            answer(s, &mut pending);
+        }
+    }
+    let _ = s.dispatch(lib, &NoHost, None, None, "x");
+    s.set_field(None, "f", Value::Null, None);
+    let _ = s.finish(lib, &NoHost);
 }
 
 #[test]

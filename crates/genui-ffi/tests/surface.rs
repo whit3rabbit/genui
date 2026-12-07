@@ -239,3 +239,129 @@ fn null_handles_and_outputs_are_refused() {
         genui_library_free(lib);
     }
 }
+
+fn finished_stream(lib: *mut GenuiLibrary, src: &str) -> *mut GenuiStream {
+    let mut s = ptr::null_mut();
+    assert_eq!(unsafe { genui_stream_new(lib, &mut s) }, GENUI_OK);
+    assert_eq!(
+        unsafe { genui_stream_push(s, src.as_ptr(), src.len()) },
+        GENUI_OK
+    );
+    let mut out = ptr::null_mut();
+    assert_eq!(unsafe { genui_stream_finish(s, &mut out) }, GENUI_OK);
+    take(out);
+    s
+}
+
+#[test]
+fn runtime_queries_mutations_and_fields() {
+    let lib = library();
+    let s = finished_stream(
+        lib,
+        "$title = \"Bug\"\nt = Query(\"list\", {}, {n: 0})\nm = Mutation(\"create\", {title: $title})\nroot = Stack([Metric(\"N\", t.n), Form(\"f\", [Input(\"note\", \"Note\")]), Button(\"Go\", Action([@Run(m), @ToAssistant(\"Done\")]))])",
+    );
+    let mut out = ptr::null_mut();
+
+    // The query is due once.
+    assert_eq!(unsafe { genui_stream_tool_calls(s, &mut out) }, GENUI_OK);
+    let due = json(out);
+    assert_eq!(due["calls"][0]["tool"], "list");
+    assert_eq!(due["queries"]["t"]["loading"], true);
+    let qid = due["calls"][0]["id"].as_u64().unwrap();
+    assert_eq!(unsafe { genui_stream_tool_calls(s, &mut out) }, GENUI_OK);
+    assert_eq!(json(out)["calls"], serde_json::json!([]));
+    let result = c("{\"n\": 4}");
+    assert_eq!(
+        unsafe { genui_stream_tool_result(s, qid, result.as_ptr(), ptr::null(), &mut out) },
+        GENUI_OK
+    );
+    take(out);
+    assert_eq!(unsafe { genui_stream_finish(s, &mut out) }, GENUI_OK);
+    assert_eq!(
+        json(out)["root"]["props"]["children"][0]["props"]["value"],
+        4
+    );
+
+    // A field in a form, then a click that runs the mutation and suspends.
+    let (form, name, value, ct) = (c("f"), c("note"), c("\"hi\""), c("input"));
+    assert_eq!(
+        unsafe {
+            genui_stream_set_field(s, form.as_ptr(), name.as_ptr(), value.as_ptr(), ct.as_ptr())
+        },
+        GENUI_OK
+    );
+    let pointer = c("/props/children/2/props/action");
+    assert_eq!(
+        unsafe { genui_stream_dispatch(s, pointer.as_ptr(), form.as_ptr(), ptr::null(), &mut out) },
+        GENUI_OK
+    );
+    let d = json(out);
+    assert_eq!(d["events"], serde_json::json!([]));
+    assert_eq!(d["calls"][0]["kind"], "mutation");
+    assert_eq!(d["calls"][0]["args"]["title"], "Bug");
+    let mid = d["calls"][0]["id"].as_u64().unwrap();
+    let ok = c("{\"id\": 1}");
+    assert_eq!(
+        unsafe { genui_stream_tool_result(s, mid, ok.as_ptr(), ptr::null(), &mut out) },
+        GENUI_OK
+    );
+    let d = json(out);
+    assert_eq!(d["events"][0]["humanFriendlyMessage"], "Done");
+    assert_eq!(d["events"][0]["formName"], "f");
+    assert_eq!(d["events"][0]["formState"]["f"]["note"]["value"], "hi");
+
+    // A component with no action.
+    let label = c("Hello");
+    assert_eq!(
+        unsafe { genui_stream_dispatch(s, ptr::null(), ptr::null(), label.as_ptr(), &mut out) },
+        GENUI_OK
+    );
+    assert_eq!(json(out)["events"][0]["humanFriendlyMessage"], "Hello");
+
+    // Refused: no action at the pointer, both or neither of result and error, a null name.
+    let nowhere = c("/props/children/0");
+    assert_eq!(
+        unsafe { genui_stream_dispatch(s, nowhere.as_ptr(), ptr::null(), ptr::null(), &mut out) },
+        GENUI_ERR_INVALID_ARGUMENT
+    );
+    assert!(last_error().contains("no action"));
+    let err = c("boom");
+    assert_eq!(
+        unsafe { genui_stream_tool_result(s, 1, ok.as_ptr(), err.as_ptr(), &mut out) },
+        GENUI_ERR_INVALID_ARGUMENT
+    );
+    assert_eq!(
+        unsafe { genui_stream_tool_result(s, 1, ptr::null(), ptr::null(), &mut out) },
+        GENUI_ERR_INVALID_ARGUMENT
+    );
+    let bad = c("{");
+    assert_eq!(
+        unsafe { genui_stream_tool_result(s, 1, bad.as_ptr(), ptr::null(), &mut out) },
+        GENUI_ERR_JSON
+    );
+    // An unknown id is ignored.
+    assert_eq!(
+        unsafe { genui_stream_tool_result(s, 999, ptr::null(), err.as_ptr(), &mut out) },
+        GENUI_OK
+    );
+    take(out);
+    assert_eq!(
+        unsafe { genui_stream_set_field(s, ptr::null(), ptr::null(), value.as_ptr(), ptr::null()) },
+        GENUI_ERR_INVALID_ARGUMENT
+    );
+
+    // Invalidate makes the query due again.
+    let t = c("t");
+    assert_eq!(unsafe { genui_stream_invalidate(s, t.as_ptr()) }, GENUI_OK);
+    assert_eq!(unsafe { genui_stream_tool_calls(s, &mut out) }, GENUI_OK);
+    let again = json(out);
+    assert_eq!(again["calls"][0]["statement"], "t");
+    assert_eq!(again["queries"]["t"]["refetching"], true);
+    assert_eq!(
+        unsafe { genui_stream_invalidate(ptr::null_mut(), t.as_ptr()) },
+        GENUI_ERR_INVALID_ARGUMENT
+    );
+
+    unsafe { genui_stream_free(s) };
+    unsafe { genui_library_free(lib) };
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/whit3rabbit/genui/docs/schema/tool-calls.schema.json",
+  "title": "genui tool calls (ABI version 1)",
+  "description": "What genui_stream_tool_calls returns. See docs/API.md section 6.1.",
+  "type": "object",
+  "required": ["calls", "queries"],
+  "additionalProperties": false,
+  "properties": {
+    "calls": {
+      "description": "Queries due now. Each is returned once; answer it with genui_stream_tool_result.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/toolCall" }
+    },
+    "queries": {
+      "description": "Fetch state of every query requested so far, by statement name.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["loading", "refetching", "error"],
+        "additionalProperties": false,
+        "properties": {
+          "loading": { "description": "In flight, no result yet.", "type": "boolean" },
+          "refetching": { "description": "In flight, an earlier result still shown.", "type": "boolean" },
+          "error": { "description": "The last failure's message, null after a result.", "type": ["string", "null"] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "toolCall": {
+      "type": "object",
+      "required": ["id", "kind", "statement", "tool", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "Pass back to genui_stream_tool_result.", "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["query", "mutation"] },
+        "statement": { "description": "The Query or Mutation statement.", "type": "string" },
+        "tool": { "description": "Tool name, case-sensitive. Model output: run only tools the host registered.", "type": "string" },
+        "args": { "description": "Evaluated arguments, in summary form." },
+        "refresh": { "description": "A query's refresh interval in seconds.", "type": "number", "exclusiveMinimum": 0 }
+      }
+    }
+  }
+}

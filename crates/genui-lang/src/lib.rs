@@ -1,8 +1,9 @@
 //! OpenUI Lang 1.0 for Rust: parse a model's reply, check it against a component library,
 //! evaluate it, and hand the host a summary tree to draw.
 //!
-//! The crate does no I/O, starts no threads, and never runs an action: actions come back as
-//! steps for the host to run (or refuse). Every input is bounded (`MAX_SOURCE_BYTES`,
+//! The crate does no I/O, starts no threads, and never makes a tool call: actions come back
+//! as steps in the render, and `Stream::dispatch` runs a click's steps against the stream's
+//! own state, returning host effects as events (`runtime.rs`). Every input is bounded (`MAX_SOURCE_BYTES`,
 //! `MAX_STATEMENTS`, `parser::MAX_DEPTH`, `eval::MAX_STEPS`, `eval::MAX_ARRAY`).
 //!
 //! ```
@@ -32,17 +33,19 @@ pub mod parser;
 mod prepare;
 pub mod prompt;
 pub mod rules;
+mod runtime;
 mod serialize;
 pub mod value;
 
 pub use document::{Document, Kind, Rendered, Statement, MAX_SOURCE_BYTES, MAX_STATEMENTS};
 pub use error::OpenUIError;
-pub use eval::{Host, NoHost};
+pub use eval::{Host, NoHost, ToolResults};
 pub use library::{Library, LibraryError};
 pub use merge::merge;
 pub use prepare::prepare;
 pub use prompt::{system_prompt, PromptSpec};
 pub use rules::{validate, Validation};
+pub use runtime::{Dispatch, ToolCall};
 pub use serialize::serialize;
 pub use value::{Element, Step, Value};
 
@@ -67,6 +70,8 @@ pub struct Stream {
     /// Names the host wrote through `set_state`: user input that defaults never overwrite.
     user: std::collections::BTreeSet<String>,
     ended: bool,
+    /// Tool results, mutation status, suspended plans and form fields (`runtime.rs`).
+    rt: runtime::Runtime,
 }
 
 impl Stream {
@@ -74,12 +79,14 @@ impl Stream {
         Self::default()
     }
 
-    /// Append a chunk. Chunks after `finish` start a new stream (section 4, rule 7).
+    /// Append a chunk. Chunks after `finish` start a new stream (section 4, rule 7), clearing
+    /// state, tool results, suspended actions and form fields.
     pub fn push(&mut self, chunk: &str) {
         if self.ended {
             self.buf.clear();
             self.state.clear();
             self.user.clear();
+            self.rt = runtime::Runtime::default();
             self.ended = false;
         }
         self.buf.push_str(chunk);
@@ -127,7 +134,7 @@ impl Stream {
                 state.insert(k.clone(), v.clone());
             }
         }
-        let mut r = doc.render(lib, &state, host);
+        let mut r = doc.render_live(lib, &state, &self.rt.results, host);
         r.errors.extend(default_errors);
         self.state = state;
         r

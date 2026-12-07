@@ -19,8 +19,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use genui_lang::{
-    merge, system_prompt, validate, Library, NoHost, Rendered, StateStore, Stream, Validation,
-    Value, MAX_SOURCE_BYTES,
+    merge, system_prompt, validate, Dispatch, Library, NoHost, Rendered, StateStore, Stream,
+    Validation, Value, MAX_SOURCE_BYTES,
 };
 use serde_json::Value as Json;
 
@@ -414,6 +414,144 @@ pub unsafe extern "C" fn genui_stream_set_state(
         }
         let v = json_arg(value_json, "value_json")?;
         s.stream.set_state(name, Value::from_json(&v));
+        Ok(())
+    })
+}
+
+/// Borrows an optional C string: null is `None`.
+///
+/// # Safety
+/// As [`required`].
+unsafe fn optional<'a>(ptr: *const c_char, name: &str) -> Result<Option<&'a str>, (c_int, String)> {
+    if ptr.is_null() {
+        Ok(None)
+    } else {
+        required(ptr, name).map(Some)
+    }
+}
+
+fn dispatch_json(d: &Dispatch) -> String {
+    serde_json::to_string(d).unwrap_or_else(|_| "{}".into())
+}
+
+/// The queries due now, as `{"calls": [ToolCall], "queries": {name: {loading, refetching,
+/// error}}}`. Each call is returned once; answer it with `genui_stream_tool_result`.
+///
+/// # Safety
+/// `s` is a live stream handle; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn genui_stream_tool_calls(
+    s: *mut GenuiStream,
+    out: *mut *mut c_char,
+) -> c_int {
+    guard(|| {
+        let s = stream_mut(s)?;
+        let calls = s.stream.tool_calls(&s.lib.lib, &NoHost);
+        let v = serde_json::json!({ "calls": calls, "queries": s.stream.query_status() });
+        emit(&v.to_string(), out)
+    })
+}
+
+/// The host's answer to tool call `id`: `result_json` on success, or `error` (a message; one
+/// starting `tool-not-found:` reports that code). Exactly one is non-null. Writes a Dispatch.
+///
+/// # Safety
+/// `s` is a live stream handle; `result_json` and `error` null or C strings; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn genui_stream_tool_result(
+    s: *mut GenuiStream,
+    id: u64,
+    result_json: *const c_char,
+    error: *const c_char,
+    out: *mut *mut c_char,
+) -> c_int {
+    guard(|| {
+        let s = stream_mut(s)?;
+        let result = match (result_json.is_null(), optional(error, "error")?) {
+            (false, None) => Ok(Value::from_json(&json_arg(result_json, "result_json")?)),
+            (true, Some(e)) => Err(e.to_string()),
+            _ => return Err(invalid("exactly one of result_json and error must be set")),
+        };
+        if out.is_null() {
+            return Err(invalid("out must not be null"));
+        }
+        let d = s.stream.tool_result(&s.lib.lib, &NoHost, id, result);
+        emit(&dispatch_json(&d), out)
+    })
+}
+
+/// The user triggered an action. `pointer` is the JSON pointer of an action value in the last
+/// render's `root`, or null for a component with no action (sends `continue_conversation` with
+/// `label`). `form` is the nearest form's name or null. Writes a Dispatch:
+/// `{"events": [...], "calls": [ToolCall], "errors": [...]}`.
+///
+/// # Safety
+/// `s` is a live stream handle; the strings null or C strings; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn genui_stream_dispatch(
+    s: *mut GenuiStream,
+    pointer: *const c_char,
+    form: *const c_char,
+    label: *const c_char,
+    out: *mut *mut c_char,
+) -> c_int {
+    guard(|| {
+        let s = stream_mut(s)?;
+        let pointer = optional(pointer, "pointer")?;
+        let form = optional(form, "form")?;
+        let label = optional(label, "label")?.unwrap_or("");
+        if out.is_null() {
+            return Err(invalid("out must not be null"));
+        }
+        let d = s
+            .stream
+            .dispatch(&s.lib.lib, &NoHost, pointer, form, label)
+            .map_err(invalid)?;
+        emit(&dispatch_json(&d), out)
+    })
+}
+
+/// Fetch query `statement` again on the next `genui_stream_tool_calls` (a refresh timer, a
+/// retry). An unknown name does nothing.
+///
+/// # Safety
+/// `s` is a live stream handle; `statement` a C string.
+#[no_mangle]
+pub unsafe extern "C" fn genui_stream_invalidate(
+    s: *mut GenuiStream,
+    statement: *const c_char,
+) -> c_int {
+    guard(|| {
+        let s = stream_mut(s)?;
+        s.stream.invalidate(required(statement, "statement")?);
+        Ok(())
+    })
+}
+
+/// A form field the user changed: `form` the nearest form's name or null for a page-level
+/// field, `value_json` any JSON, `component_type` null or the host's field kind ("input").
+/// Reaches the host in each event's `formState`.
+///
+/// # Safety
+/// `s` is a live stream handle; `name` and `value_json` C strings; the others null or C strings.
+#[no_mangle]
+pub unsafe extern "C" fn genui_stream_set_field(
+    s: *mut GenuiStream,
+    form: *const c_char,
+    name: *const c_char,
+    value_json: *const c_char,
+    component_type: *const c_char,
+) -> c_int {
+    guard(|| {
+        let s = stream_mut(s)?;
+        let form = optional(form, "form")?;
+        let name = required(name, "name")?;
+        if value_json.is_null() {
+            return Err(invalid("value_json must not be null"));
+        }
+        let v = json_arg(value_json, "value_json")?;
+        let ct = optional(component_type, "component_type")?;
+        s.stream.set_field(form, name, Value::from_json(&v), ct);
         Ok(())
     })
 }

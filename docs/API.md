@@ -9,6 +9,8 @@ JSON Schemas (draft 2020-12):
 | [schema/render-result.schema.json](schema/render-result.schema.json) | A render result, summary nodes, `LangError` |
 | [schema/validation-result.schema.json](schema/validation-result.schema.json) | The result of `genui_validate` |
 | [schema/prompt-options.schema.json](schema/prompt-options.schema.json) | The options of `genui_prompt` |
+| [schema/tool-calls.schema.json](schema/tool-calls.schema.json) | The result of `genui_stream_tool_calls`, `ToolCall` |
+| [schema/dispatch.schema.json](schema/dispatch.schema.json) | The result of `genui_stream_dispatch` and `genui_stream_tool_result`, host events |
 
 ABI version 1. Sources of truth: `crates/genui-lang/src/{library,document,error,eval,rules,prompt}.rs` and `crates/genui-ffi/src/lib.rs`.
 
@@ -270,10 +272,31 @@ Ownership: `const char *` arguments are borrowed for the call. A `char **out` re
 | `genui_stream_set_state(stream, name, value_json)` | `name` matching `^\$[A-Za-z0-9_]+$`; any JSON value | code. Later defaults never overwrite it | 1, 2, 5 |
 | `genui_merge(current, patch, out)` | two program texts | code; merged text | 1, 4 (either over 512 KiB), 5 |
 | `genui_validate(value_json, rules_json, out)` | value JSON, rules JSON | code; validation JSON | 1 (either NULL), 2, 5 |
+| `genui_stream_tool_calls(stream, out)` | | code; `{"calls", "queries"}` (section 6.1 below). Empty before `finish`. Each call is returned once | 1, 5 |
+| `genui_stream_tool_result(stream, id, result_json, error, out)` | a call's `id`; exactly one of `result_json` and `error` | code; Dispatch JSON. An unknown or superseded `id` is ignored | 1 (both or neither set), 2, 5 |
+| `genui_stream_dispatch(stream, pointer, form, label, out)` | a JSON pointer into the last render's `root`, or NULL; the nearest form's name or NULL; the label sent when `pointer` is NULL | code; Dispatch JSON | 1 (the pointer names no action, or nothing renders), 5 |
+| `genui_stream_invalidate(stream, statement)` | a `Query` statement name | code. An unknown name does nothing | 1, 5 |
+| `genui_stream_set_field(stream, form, name, value_json, component_type)` | form name or NULL (page level); field name; any JSON; NULL or the host's field kind | code | 1, 2, 5 |
 
 The WebAssembly build also exports `genui_alloc(len)` and `genui_dealloc(ptr, len)` (`src/wasm.rs`, not in the header); see [WASM.md](WASM.md).
 
 Known issue: `genui_stream_push` checks the size limit against the previous reply's text before a push after `genui_stream_finish` clears it, so the first push of a new reply fails with code 4 when the old reply plus the chunk pass 512 KiB.
+
+### 6.1 The runtime
+
+genui still makes no call. The runtime says which tool calls are due and what a click produced; the host makes the calls and shows the events. A host that never calls these functions sees the same renders as before: `Query` references read their defaults and `Mutation` references read `{"status": "idle"}`.
+
+A `ToolCall` is `{"id", "kind": "query" | "mutation", "statement", "tool", "args", "refresh"?}`. `refresh` is a query's interval in seconds; the host calls `genui_stream_invalidate` on that timer.
+
+- **Queries** (spec 6.1). After `genui_stream_finish`, `genui_stream_tool_calls` returns the queries whose tool and arguments changed since their last request, once every query they read has a result. Call it after `finish`, after `set_state` (a `$variable` in a query's arguments refetches it), and use the `calls` every Dispatch carries. `queries` maps each requested query to `{"loading", "refetching", "error"}`. A result replaces the defaults in later renders; an error keeps the last good data; a result for superseded arguments is dropped. Queries that read each other get a `query-cycle` error on the final render and are never returned.
+- **Clicks** (spec 6.3). `pointer` is the RFC 6901 pointer of an action value in `root`, as the host walked it (`/props/children/2/props/action`, or `/props/action/0` for one item of a plain list of actions). genui evaluates the tree again with the current state, so take the pointer from a render made after the last `set_state`. Steps run in order: `@Set` evaluates its value when it runs (so it sees an earlier `@Set` or a mutation's `data`), `@Reset` restores defaults, `@Run` of a query invalidates it, `@Run` of a mutation returns its `ToolCall` and suspends the remaining steps. `@ToAssistant`, `@OpenUrl` and custom actions become events.
+- **Mutations** (spec 6.2). The answer sets the mutation's `{status, data, error}` to `success` or `error`. Success runs the remaining steps; an error stops them. A second `@Run` of a mutation still `loading` is refused with an error entry.
+- **Forms** (spec 5.3). Which component is a form, and which field belongs to it, is the host's knowledge. Pass the nearest form's name to `genui_stream_set_field` and `genui_stream_dispatch`. Fields are kept as `{value, componentType}`. An event's `formState` is `{form: fields}` inside a form that has fields, else every `$variable` (plain) plus every page-level field and form.
+- **Tool errors.** `error` is a message. One starting `tool-not-found:` reports that code, `mcp-error:` that one, anything else `tool-error`; the entry's `source` is `query` or `mutation`.
+
+A Dispatch is `{"events": [...], "calls": [ToolCall], "errors": [LangError]}`. An event is `{"type", "humanFriendlyMessage", "params", "formName"?, "formState"}`: `type` is `continue_conversation` (`params.context` when given), `open_url` (`params.url`), or a custom action's name (`params` keyed by its param names).
+
+A push after `finish` starts a new reply and clears tool results, suspended actions and fields with the rest of the state.
 
 ### ABI versioning
 
@@ -295,6 +318,11 @@ Known issue: `genui_stream_push` checks the size limit against the previous repl
 | End | `stream.finish(&lib, &host)` | `genui_stream_finish` | `finish()` | `finish()` |
 | User input | `stream.set_state(name, Value)` | `genui_stream_set_state` | `setState(_:valueJSON:)` | `setState(name, value)` |
 | Read state | `stream.state()` | `state` in the render JSON | `RenderResult.state` | `RenderResult.state` |
+| Due tool calls | `stream.tool_calls(&lib, &host)`, `query_status()` | `genui_stream_tool_calls` | `toolCalls()` | `toolCalls()` |
+| Tool answer | `stream.tool_result(&lib, &host, id, Ok(v) \| Err(msg))` | `genui_stream_tool_result` | `toolResult(id:resultJSON:)`, `toolError(id:message:)` | `toolResult(id, value)`, `toolError(id, message)` |
+| Click | `stream.dispatch(&lib, &host, pointer, form, label)` | `genui_stream_dispatch` | `dispatch(pointer:form:label:)` | `dispatch(pointer, { form, label })` |
+| Refetch | `stream.invalidate(name)` | `genui_stream_invalidate` | `invalidate(_:)` | `invalidate(name)` |
+| Form field | `stream.set_field(form, name, Value, type)` | `genui_stream_set_field` | `setField(form:name:valueJSON:componentType:)` | `setField(form, name, value, type?)` |
 | Merge | `merge(current, patch)` | `genui_merge` | `Genui.merge(current:patch:)` | `genui.merge(current, patch)` |
 | Validate | `validate(&Value, &Json) -> Validation` | `genui_validate` | `Genui.validate(valueJSON:rulesJSON:) -> ValidationResult` | `genui.validate(value, rules)` |
 | Custom functions | `impl Host` | none | none | none |

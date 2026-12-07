@@ -108,6 +108,51 @@ export interface PromptOptions {
   additionalRules?: string[];
 }
 
+// The runtime (genui.h "THE RUNTIME"). The module never makes a tool call or opens a URL:
+// it says which calls are due and which events a click produced, and the host acts.
+
+/** A tool call the host makes, then answers with `Stream.toolResult` / `toolError`. */
+export interface ToolCall {
+  id: number;
+  kind: "query" | "mutation";
+  /** The `Query` or `Mutation` statement. */
+  statement: string;
+  tool: string;
+  args: Json;
+  /** A query's refresh interval in seconds: call `Stream.invalidate` on that timer. */
+  refresh?: number;
+}
+
+/** A host event (spec section 6.3). */
+export interface HostEvent {
+  /** `continue_conversation`, `open_url`, or a custom action's name. */
+  type: string;
+  humanFriendlyMessage: string;
+  params: { [key: string]: Json };
+  /** The nearest form around the component, when there is one. */
+  formName?: string;
+  formState: { [key: string]: Json };
+}
+
+/** What a click or a tool answer produced. */
+export interface Dispatch {
+  events: HostEvent[];
+  /** Calls now due: a mutation the action waits on, queries whose arguments changed. */
+  calls: ToolCall[];
+  errors: LangError[];
+}
+
+export interface QueryStatus {
+  loading: boolean;
+  refetching: boolean;
+  error: string | null;
+}
+
+export interface ToolCalls {
+  calls: ToolCall[];
+  queries: { [statement: string]: QueryStatus };
+}
+
 // Guards for walking `root`. The summary format has no type tag, so these go by shape: a
 // plain data object with exactly these keys would match too. Check the library's schema
 // for the prop when that matters.

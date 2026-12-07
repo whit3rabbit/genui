@@ -23,7 +23,7 @@ list = @Each(flights.rows, "f", FlightCard(f.from, f.to, f.price))
 flights = Query("search_flights", {from: $from}, {rows: []})
 ```
 
-genui parses it as it streams in, checks it against your component library, evaluates it, and returns a JSON tree of `{ type, props }` nodes ([the shape](#the-json-a-render-returns)). Your app maps each `type` to a real view (a SwiftUI `View`, a React component, anything). genui never draws, never fetches, and never runs an action. The host owns the renderer and every side effect.
+genui parses it as it streams in, checks it against your component library, evaluates it, and returns a JSON tree of `{ type, props }` nodes ([the shape](#the-json-a-render-returns)). Your app maps each `type` to a real view (a SwiftUI `View`, a React component, anything). genui never draws, never fetches, never calls a tool and never opens a URL. The host owns the renderer and every side effect; genui's runtime tells it which tool calls are due and which events a click produced.
 
 The same library file that drives validation also generates the system prompt that teaches the model your components, so the two cannot drift apart.
 
@@ -209,7 +209,7 @@ A component is `{ type, props }`, an action prop `{ actions: [{ action, args }] 
 Model output is untrusted, so the core is built to be boring:
 
 - No I/O, no network, no threads, no `unsafe` outside the C boundary. The WebAssembly module imports nothing at all (a test checks this), so it has no means to reach anything outside its own memory.
-- Actions (`@ToAssistant`, `@OpenUrl`, `@Set`, custom actions) come back as data. genui never runs them. `Query` and `Mutation` never fetch: references read their defaults.
+- Actions come back as data in the render. The runtime (`dispatch`) runs a click's steps against genui's own state (`@Set`, `@Reset`) and returns host effects (`@ToAssistant`, `@OpenUrl`, custom actions) as events. `Query` and `Mutation` never fetch: genui lists the tool calls that are due, the host makes them and hands the results back, and until then references read their defaults.
 - Every input is bounded: 512 KiB of source, 4096 statements, 96 levels of nesting, 200,000 evaluation steps (copying a reused value costs its size, a string one step per 64 bytes), 10,000 array items, 1 MiB per string, 128 levels of evaluation. Every limit gives an error entry. All `$state` defaults of a reply share one budget.
 - The `pattern` validation rule uses `regex` (linear time) after translating ECMAScript syntax. A pattern whose meaning could differ from JavaScript's comes back `unchecked`, never valid.
 
@@ -233,16 +233,15 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | --- | --- |
 | Level 1 fixtures (parse, render, errors, state, merge, streaming), Rust | 59 of 59 |
 | Level 1 program cases through Swift and through WebAssembly | The cases without streaming chunks, a patch, rules, or `@Upper` (46 when the TypeScript suite counts them) |
-| Level 2 (`interactions.json`, running actions) | Not run yet |
+| Level 2 (`interactions.json`, running actions), Rust | 12 of 12, with test renderers for `Form`, `Input` and `Button` |
 | System prompt vs lang-core | Byte-identical on swift-lang's shared fixture, from Rust, Swift, and WebAssembly |
 | Every prefix of every fixture, streamed | Renders without panicking |
 | Random inputs (`tests/random.rs`) | 3000 per test run, 100,000 in CI, 500,000 passed once in release |
 
-Passing level 1 means the parser and evaluator agree with the spec's fixtures. It says nothing about level 2 behaviour (actions), which no suite here runs yet.
+Level 2 runs in Rust only. The Swift and TypeScript suites call every runtime entry point but do not replay `interactions.json`.
 
 ## Not done
 
-- Level 2 conformance (an action runner).
 - Host callbacks for custom library functions over the C ABI. Rust hosts implement `Host`. C, Swift and WebAssembly hosts get `null` and a `runtime-error` entry.
 - Distribution of the bindings: a prebuilt xcframework zip for Swift Package Manager, and an npm package with the wasm.
 - Constrained decoding (`genui-grammar`).

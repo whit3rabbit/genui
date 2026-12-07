@@ -491,7 +491,7 @@ Rules worth keeping:
 
 ## 8. Actions are data
 
-genui never runs an action. A click handler reads the `{ actions: [{ action, args }] }` value and the host decides. Names come without `@`.
+genui never makes a call or opens a URL. A click handler reads the `{ actions: [{ action, args }] }` value and the host decides. Names come without `@`. The alternative is `Stream.dispatch(pointer, { form, label })`, which runs the steps in order against the stream's state and returns events and tool calls (API.md section 6.1); the rules below then apply to those events.
 
 ```ts
 import { isAction, type ActionStep, type Json } from "genui";
@@ -541,7 +541,6 @@ export function runAction(value: Json | undefined, reply: LiveReply, host: Actio
 - `@Set($n, 5)` arrives as `{ action: "Set", args: ["$n", 5] }`: the state name as a string, then the evaluated value. `reply.set` calls `Stream.setState` and schedules a frame, so text that reads `$n` updates.
 - `OpenUrl`: never open on render, only on a click, and only `https:`. Consider showing the host before leaving the app.
 - `ToAssistant` text is model-written; treat it as a user message you are about to send on the user's behalf, and consider showing it.
-- Level 2 conformance (a reference action runner) is not done; see the [README](../README.md#not-done).
 
 ## 9. Content Security Policy
 

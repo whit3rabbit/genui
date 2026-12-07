@@ -4,7 +4,7 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeSc
 
 ## 1. Invariants
 
-1. **Model output is untrusted.** The core does no I/O, starts no threads, and never runs an action or fetches a `Query` or `Mutation`. Actions come back as data. `genui-lang` is `#![forbid(unsafe_code)]`; `unsafe` lives only in `genui-ffi`.
+1. **Model output is untrusted.** The core does no I/O, starts no threads, never makes a tool call and never opens a URL. Actions come back as data; the runtime (`runtime.rs`) runs a click's steps against genui's own state and returns host effects as events and tool calls as `ToolCall`s for the host to make. `genui-lang` is `#![forbid(unsafe_code)]`; `unsafe` lives only in `genui-ffi`.
 2. **Every input is bounded, and a limit should be an error, never a hang, a crash or silent truncation.** The constants are `MAX_SOURCE_BYTES`, `MAX_STATEMENTS`, `parser::MAX_DEPTH`, `eval::MAX_STEPS`, `eval::MAX_ARRAY`, `eval::MAX_STRING_BYTES` and `eval::MAX_EVAL_DEPTH`. Copying a value costs its size (`Value::size_capped`, which counts a string's length at one step per 64 bytes), so reusing a statement cannot multiply work for free. All `$state` defaults share one budget. A limit that cuts or drops something (`MAX_ARRAY`, `MAX_STRING_BYTES`, `MAX_DEPTH`) still adds an error entry. A new feature that loops or copies must charge the budget.
 3. **Streaming equals parsing.** A stream re-parses the whole buffer on each render, so the finished result is exactly a batch render. Do not add incremental state that could make them differ.
 4. **`unchecked` is never valid.** When a regex pattern's meaning could differ between ECMAScript and Rust's `regex`, the answer is `Validation::Unchecked`. Every binding keeps that as its own case.
@@ -16,7 +16,7 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift and TypeSc
 
 | Path | What |
 | --- | --- |
-| `crates/genui-lang/src/` | `lexer`, `parser`, `prepare` (fences, comments), `document` (statements, entry, `Rendered`), `analyze` (validation against the library), `eval` (evaluator, budget, summary JSON), `library`, `rules` (validation rules, the regex translation), `prompt` (system prompt, port of lang-core's `prompt.ts`), `merge`, `serialize`, `value` (runtime values, `size_capped`, `string_cost`), `number` (ECMA-262 number conversions), `collate` (`@Sort`'s `localeCompare` approximation), `error` (the section 8.3 error object) |
+| `crates/genui-lang/src/` | `lexer`, `parser`, `prepare` (fences, comments), `document` (statements, entry, `Rendered`), `analyze` (validation against the library), `eval` (evaluator, budget, summary JSON), `library`, `rules` (validation rules, the regex translation), `prompt` (system prompt, port of lang-core's `prompt.ts`), `runtime` (`Stream::dispatch`, `tool_calls`, `tool_result`, form fields), `merge`, `serialize`, `value` (runtime values, `size_capped`, `string_cost`), `number` (ECMA-262 number conversions), `collate` (`@Sort`'s `localeCompare` approximation), `error` (the section 8.3 error object) |
 | `crates/genui-lang/tests/` | `conformance.rs` (OpenUI fixtures), `prompt.rs`, `limits.rs`, `random.rs` (seeded random inputs; env `GENUI_RANDOM_CASES`, `GENUI_RANDOM_TRACE`, `GENUI_RANDOM_ONLY`) |
 | `crates/genui-lang/tests/fixtures/` | Vendored from thesysdev/openui at commit `5d0d1f51`, MIT (`NOTICE.md`). Do not edit; re-vendor (docs/TESTING.md section 9). |
 | `crates/genui-ffi/src/lib.rs` | The C ABI. Every entry point runs inside `guard` (`catch_unwind`, thread-local last error) |
@@ -95,6 +95,9 @@ Ownership rules hold everywhere:
 - **A spec without `schema.properties` turns every `$defs` entry into a component** (`Library::from_value`), so helper defs like `ActionExpression` become components and action props are refused. The fixture library depends on `properties`.
 - **`schema` is the one required key.** `components[*].signature` is needed only by the prompt, so a spec `Library` accepts can still fail in `system_prompt` (`prompt.rs`, `SignatureSpec`).
 - **Silent drops:** `"type": "integer"` accepts 1.5; `@Set` with a non-`$` target, `@ToAssistant()` with no argument and `@Run` with a string are dropped without an error (`eval.rs`). Decide on each before relying on it.
+- **The runtime re-evaluates the tree on each `dispatch`** with the current state and tool results, then follows the JSON pointer. A pointer from a render older than the last `set_state` can name a different action or none. `@Set` values are evaluated when the step runs (spec 6.3), unlike the summary, which shows them at render time.
+- **Tool results enter the evaluator through `ToolResults`** (`eval.rs`) and are charged with `copied` on every read, like `$state`. Never read them around `copied`.
+- **`query-cycle` is static** (`Document::query_cycles`), reported on final renders only, and `tool_calls` never returns those queries or the queries that read them.
 - **`Stream` semantics:** a `push` after `finish` clears the buffer and every state value, user input included, with no signal. `render` after `finish` is non-final and hides the last statement's errors; re-render with `finish`. `Stream::push` has no size check (only the C ABI refuses chunks; a render past 512 KiB is one `limit-exceeded` entry). `set_state` does not validate the name, and nothing unsets a value, so a host implements `@Reset` from `Document::initial_state`.
 
 ### C ABI and WebAssembly (`crates/genui-ffi`)
@@ -124,4 +127,4 @@ Ownership rules hold everywhere:
 - **`GENUI_RANDOM_ONLY=N` with N at or above `GENUI_RANDOM_CASES`** runs nothing and passes. Re-vendoring fixtures changes what the even case numbers generate, so copy a failing input into a test, not just its number.
 - **An unchecked validation result counts as "partial" in `conformance.rs`**, not a failure. Read the `--nocapture` summary after touching `rules.rs`.
 - **The 100,000-case random pass runs in release**, where overflow checks are off; only the 3000 debug cases check them.
-- **The binding conformance tests compare error codes only**, not `statementId`; level 2 (`interactions.json`) runs nowhere. Gaps are listed in docs/TESTING.md section 8.
+- **The binding conformance tests compare error codes only**, not `statementId`; level 2 (`interactions.json`) runs in Rust only (`conformance.rs`, `interactions`). Gaps are listed in docs/TESTING.md section 8.

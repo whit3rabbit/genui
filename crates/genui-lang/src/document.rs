@@ -1,12 +1,14 @@
 //! A parsed program (section 2) and its render (sections 2.2, 2.3, 4).
 
+use std::collections::BTreeSet;
+
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::Value as Json;
 
 use crate::analyze::{reach, refs, Checker, Refs};
 use crate::error::OpenUIError;
-use crate::eval::{Evaluator, Host, Mode};
+use crate::eval::{Evaluator, Host, Mode, ToolResults};
 use crate::lexer::lex;
 use crate::library::Library;
 use crate::parser::{parse_statement_checked, split, Expr};
@@ -239,6 +241,18 @@ impl Document {
     }
 
     pub fn render(&self, lib: &Library, state: &StateStore, host: &dyn Host) -> Rendered {
+        self.render_live(lib, state, &ToolResults::default(), host)
+    }
+
+    /// As [`Document::render`], with query references reading the host's results and
+    /// mutation references their status (`runtime.rs`).
+    pub fn render_live(
+        &self,
+        lib: &Library,
+        state: &StateStore,
+        tools: &ToolResults,
+        host: &dyn Host,
+    ) -> Rendered {
         let mut errors = self.errors.clone();
         if let Some(f) = &self.fatal {
             errors.push(f.clone());
@@ -256,7 +270,7 @@ impl Document {
             (self.fallback_entry(lib), true)
         };
 
-        let mut ev = Evaluator::new(self, lib, state, host, Mode::Render);
+        let mut ev = Evaluator::new(self, lib, state, host, Mode::Render).with_tools(tools);
         let root = entry.and_then(|n| match ev.eval_ref(n).0 {
             v @ Value::Element(_) => Some(v),
             _ => None,
@@ -286,6 +300,13 @@ impl Document {
                     "the fallback entry renders nothing",
                 )),
                 (Some(_), false, true) => {}
+            }
+            for name in self.query_cycles() {
+                errors.push(OpenUIError::parser(
+                    "query-cycle",
+                    Some(name),
+                    "queries read each other's results; they do not run and keep their defaults",
+                ));
             }
         }
 
@@ -325,14 +346,81 @@ impl Document {
         }
     }
 
+    /// For each `Query`, the queries whose results its tool name or arguments read, directly
+    /// or through value statements (section 6.1). Program order.
+    pub fn query_deps(&self) -> IndexMap<String, BTreeSet<String>> {
+        let mut out = IndexMap::new();
+        for s in self.stmts.values().filter(|s| s.kind == Kind::Query) {
+            let Expr::Query(args) = &s.expr else {
+                continue;
+            };
+            let mut r = Refs::default();
+            args.iter().take(2).for_each(|a| refs(a, &mut r));
+            // Walk value statements; stop at queries, whose own reads are their own edges.
+            let mut deps = BTreeSet::new();
+            let mut seen = BTreeSet::new();
+            let mut queue: Vec<String> = r.names.into_iter().collect();
+            while let Some(n) = queue.pop() {
+                if !seen.insert(n.clone()) {
+                    continue;
+                }
+                match self.stmts.get(&n) {
+                    Some(t) if t.kind == Kind::Query => {
+                        deps.insert(n);
+                    }
+                    Some(t) if t.kind == Kind::Value => {
+                        let mut r = Refs::default();
+                        refs(&t.expr, &mut r);
+                        queue.extend(r.names);
+                    }
+                    _ => {}
+                }
+            }
+            out.insert(s.name.clone(), deps);
+        }
+        out
+    }
+
+    /// Queries that read their own result through a chain of queries: `query-cycle`.
+    pub fn query_cycles(&self) -> Vec<String> {
+        let deps = self.query_deps();
+        deps.keys()
+            .filter(|q| {
+                let mut seen = BTreeSet::new();
+                let mut stack: Vec<&String> = deps[*q].iter().collect();
+                while let Some(n) = stack.pop() {
+                    if n == *q {
+                        return true;
+                    }
+                    if seen.insert(n) {
+                        stack.extend(deps.get(n).into_iter().flatten());
+                    }
+                }
+                false
+            })
+            .cloned()
+            .collect()
+    }
+
     /// The evaluated entry value, for serialization (section 9.2).
     pub fn root_value(&self, lib: &Library, state: &StateStore, host: &dyn Host) -> Option<Value> {
+        self.root_value_live(lib, state, &ToolResults::default(), host)
+    }
+
+    /// As [`Document::root_value`], reading the host's tool results.
+    pub fn root_value_live(
+        &self,
+        lib: &Library,
+        state: &StateStore,
+        tools: &ToolResults,
+        host: &dyn Host,
+    ) -> Option<Value> {
         let entry = if self.stmts.contains_key("root") {
             Some("root")
         } else {
             self.fallback_entry(lib)
         }?;
-        let mut ev = Evaluator::new(self, lib, state, host, Mode::Render);
+        let mut ev = Evaluator::new(self, lib, state, host, Mode::Render).with_tools(tools);
         match ev.eval_ref(entry).0 {
             v @ Value::Element(_) => Some(v),
             _ => None,

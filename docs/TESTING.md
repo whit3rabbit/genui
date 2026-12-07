@@ -43,7 +43,7 @@ Custom function `@Upper(text)` is declared in the fixture library without code, 
 3. **`patch.oui`** (the 5 `editing/` cases): `merge(input, patch)`, then the merged text is parsed and compared. `statements` is the list of names at column 0 followed by `=` (not `==`), read from the merged text.
 4. **Otherwise** `input.oui` is parsed and compared. A case whose id contains `-roundtrip-` (only `grammar/010-roundtrip-tree`) also serializes the rendered root with `serialize`, parses that text again, and expects the same `root`.
 
-`interactions.json` (level 2: clicks, typing, tool results) is never read. Those 12 cases still run their level 1 check from `input.oui`.
+`interactions.json` (level 2: clicks, typing, tool results) is replayed by `interactions` in the same file, through `Stream::dispatch`, `set_state`, `set_field`, `tool_calls` and `tool_result`. Its test renderers find a component by its statement's type and first argument, take the form name from the nearest `Form`, and answer tool calls from the case's `tool` interactions (a missing tool is `tool-not-found`). `interaction_harness_runs_and_detects_a_wrong_expectation` checks that all 12 cases run and that a changed event, state value or tool call fails.
 
 ### How results are compared
 
@@ -76,7 +76,7 @@ From each area's `README.md` in the fixtures:
 
 | Area | Cases | Covers |
 | --- | --- | --- |
-| `actions` | 10 | Action order and shape, lone action vs `Action([...])`, query and mutation defaults. All but `011` also have `interactions.json` (not run) |
+| `actions` | 10 | Action order and shape, lone action vs `Action([...])`, query and mutation defaults. All but `011` also have `interactions.json` |
 | `editing` | 5 | Edit-mode merge: replace, append, delete by name, removing what `root` no longer reaches, fenced patches |
 | `entry` | 7 | Which statement renders: `root`, else the first call of the root component with `no-root` |
 | `errors` | 12 | Removing the smallest broken unit, with the right code and statement |
@@ -105,7 +105,7 @@ No fuzzing dependency. A xorshift64* generator seeded per case: case `n` uses se
 - **Even cases:** a fixture `input.oui` (seeds are every `input.oui` under `fixtures/1.0`, sorted by text) with 1 to 4 random edits on character boundaries: insert a token, delete up to 11 characters, or duplicate up to 39.
 - **Odd cases:** "soup", up to 59 tokens from `TOKENS` (operators, quotes, escapes, keywords, `@Each(`, `Query(`, component calls, fences, `]]>openui:`, comments, `é`, an emoji, U+2028).
 
-`check` runs on each input: `prepare`; parse, initial state and render both unfinished and finished; serialize the finished root and parse it again; stream it in three chunks and finish; `merge` it with a fixed patch. It fails on a panic, on a rendered root over 64 MiB, or when one case takes 5 seconds or more.
+`check` runs on each input: `prepare`; parse, initial state and render both unfinished and finished; serialize the finished root and parse it again; stream it in three chunks and finish; drive the runtime (`runtime`: answer every tool call with its own arguments, every third with an error, click up to 16 actions found in the tree, at most 64 answers); `merge` it with a fixed patch. The runtime step draws no random numbers, so case `n` is still the same input. It fails on a panic, on a rendered root over 64 MiB, or when one case takes 5 seconds or more.
 
 | Variable | Effect |
 | --- | --- |
@@ -222,7 +222,7 @@ A JSON shape change touches Rust, Swift and TypeScript together (AGENTS.md invar
 ## 8. Known gaps
 
 - **An `unchecked` validation case passes.** In `run_case`, any `Validation::Unchecked` in `validation.json` returns `Err`, counted as `PARTIAL`, and the test asserts only on failures. It also discards that case's other diffs. Today it prints `0 partial`; check the `--nocapture` line after touching `rules.rs`.
-- Level 2 (`interactions.json`, 12 cases) is not run.
+- Level 2 (`interactions.json`, 12 cases) runs in Rust only; the Swift and TypeScript runtime tests are hand-written, not fixture replays.
 - The binding suites compare error codes only, not `statementId` or `errorObjects`.
 - `random.rs` seeds only from `input.oui`; streaming and editing fixtures are not mutated, and `merge` always gets the same patch.
 - Only two limits tests run on the 2 MiB stack; `deep_nesting_drops_the_statement` runs on the test harness's own thread.

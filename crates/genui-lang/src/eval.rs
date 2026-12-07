@@ -40,6 +40,15 @@ pub trait Host {
 pub struct NoHost;
 impl Host for NoHost {}
 
+/// What the host's tools returned (sections 6.1, 6.2), keyed by statement name. A `Query`
+/// reference reads its result here, else its defaults; a `Mutation` reference reads its
+/// `{status, data, error}` here, else idle. Filled by the runtime (`runtime.rs`).
+#[derive(Debug, Clone, Default)]
+pub struct ToolResults {
+    pub queries: IndexMap<String, Value>,
+    pub mutations: IndexMap<String, Value>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Render,
@@ -52,6 +61,7 @@ pub struct Evaluator<'a> {
     doc: &'a Document,
     lib: &'a Library,
     state: &'a StateStore,
+    tools: Option<&'a ToolResults>,
     host: &'a dyn Host,
     mode: Mode,
     stack: Vec<String>,
@@ -86,6 +96,7 @@ impl<'a> Evaluator<'a> {
             doc,
             lib,
             state,
+            tools: None,
             host,
             mode,
             stack: Vec::new(),
@@ -108,6 +119,12 @@ impl<'a> Evaluator<'a> {
     /// state defaults) share one budget.
     pub fn with_steps_spent(mut self, steps: u64) -> Self {
         self.steps = steps;
+        self
+    }
+
+    /// Read query results and mutation status from `tools` instead of the declared defaults.
+    pub fn with_tools(mut self, tools: &'a ToolResults) -> Self {
+        self.tools = Some(tools);
         self
     }
 
@@ -174,6 +191,10 @@ impl<'a> Evaluator<'a> {
                 if self.mode == Mode::Default {
                     return (Value::Null, true);
                 }
+                // A host's result enters like a state value: each read costs its size.
+                if self.tools.is_some_and(|t| t.queries.contains_key(name)) {
+                    return (self.copied(|ev| &ev.tools.unwrap().queries[name]), true);
+                }
                 let defaults = match &stmt.expr {
                     Expr::Query(args) => args.get(2).cloned(),
                     _ => None,
@@ -187,6 +208,9 @@ impl<'a> Evaluator<'a> {
             Kind::Mutation => {
                 if self.mode == Mode::Default {
                     return (Value::Null, true);
+                }
+                if self.tools.is_some_and(|t| t.mutations.contains_key(name)) {
+                    return (self.copied(|ev| &ev.tools.unwrap().mutations[name]), true);
                 }
                 let mut m = IndexMap::new();
                 m.insert("status".into(), Value::Str("idle".into()));

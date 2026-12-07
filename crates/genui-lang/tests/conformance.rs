@@ -1,12 +1,17 @@
-//! Runs OpenUI's 1.0 conformance fixtures at level 1 (program checks), with the comparison
-//! rules of `fixtures/1.0/README.md`. Level 2 (`interactions.json`) needs a renderer that
-//! runs actions and is not run here.
+//! Runs OpenUI's 1.0 conformance fixtures with the comparison rules of
+//! `fixtures/1.0/README.md`: level 1 (program checks) for every case, and level 2
+//! (`interactions.json`) through the runtime (`Stream::dispatch`, `tool_calls`, `tool_result`),
+//! with test renderers for `Form`, `Input` and `Button` written here.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use genui_lang::{merge, serialize, validate, Document, Host, Library, Stream, Validation, Value};
+use genui_lang::parser::Expr;
+use genui_lang::{
+    merge, serialize, validate, Dispatch, Document, Host, Library, Stream, ToolCall, Validation,
+    Value,
+};
 use indexmap::IndexMap;
 use serde_json::{json, Value as Json};
 
@@ -199,6 +204,14 @@ fn run_case(id: &str, dir: &Path, lib: &Library) -> Result<Vec<String>, String> 
     let doc = Document::parse(&input, lib, true);
     let actual = canonical(&doc, lib);
     let mut diffs = compare(&expected, &actual, None);
+    if let Some(i) = read("interactions.json") {
+        let i: Json = serde_json::from_str(&i).unwrap();
+        diffs.extend(
+            interactions(&input, &doc, lib, &i)
+                .into_iter()
+                .map(|x| format!("interactions {x}")),
+        );
+    }
     if id.contains("-roundtrip-") {
         let state = doc.initial_state(lib, &TestHost);
         if let Some(root) = doc.root_value(lib, &state, &TestHost) {
@@ -210,6 +223,199 @@ fn run_case(id: &str, dir: &Path, lib: &Library) -> Result<Vec<String>, String> 
         }
     }
     Ok(diffs)
+}
+
+/// The test renderer's view of a component written as a statement: its pointer in the
+/// summary, the nearest `Form`'s name, and its props. Found by type and first argument.
+struct Located {
+    pointer: String,
+    form: Option<String>,
+    props: Json,
+}
+
+fn locate(id: &str, doc: &Document, lib: &Library, root: &Json) -> Option<Located> {
+    let Some(Expr::Comp(ty, args)) = doc.get(id).map(|s| &s.expr) else {
+        return None;
+    };
+    let Some(Expr::Str(first)) = args.first() else {
+        return None;
+    };
+    let key = &lib.components.get(ty)?.params.first()?.name;
+    fn walk(
+        v: &Json,
+        ptr: String,
+        form: Option<String>,
+        want: (&str, &str, &str),
+    ) -> Option<Located> {
+        match v {
+            Json::Object(m)
+                if m.get("type").and_then(Json::as_str).is_some() && m.contains_key("props") =>
+            {
+                let props = &m["props"];
+                let ty = m["type"].as_str().unwrap();
+                if ty == want.0 && props.get(want.1).and_then(Json::as_str) == Some(want.2) {
+                    return Some(Located {
+                        pointer: ptr,
+                        form,
+                        props: props.clone(),
+                    });
+                }
+                let inner = if ty == "Form" {
+                    props.get("name").and_then(Json::as_str).map(str::to_string)
+                } else {
+                    form
+                };
+                props
+                    .as_object()?
+                    .iter()
+                    .find_map(|(k, p)| walk(p, format!("{ptr}/props/{k}"), inner.clone(), want))
+            }
+            Json::Array(a) => a
+                .iter()
+                .enumerate()
+                .find_map(|(i, x)| walk(x, format!("{ptr}/{i}"), form.clone(), want)),
+            _ => None,
+        }
+    }
+    walk(root, String::new(), None, (ty, key, first))
+}
+
+/// Replays `interactions.json` (README "Action and form cases") and returns the differences.
+fn interactions(input: &str, doc: &Document, lib: &Library, case: &Json) -> Vec<String> {
+    let list = case["interactions"].as_array().cloned().unwrap_or_default();
+    let expected = &case["expected"];
+    // `tool` interactions set what a tool returns from then on; those before the first user
+    // interaction apply before the program mounts.
+    let mut tools: BTreeMap<String, Json> = BTreeMap::new();
+    let mut calls: Vec<Json> = Vec::new();
+    let mut events: Vec<Json> = Vec::new();
+    let mut diffs = Vec::new();
+
+    fn pump(
+        s: &mut Stream,
+        lib: &Library,
+        tools: &BTreeMap<String, Json>,
+        mut pending: Vec<ToolCall>,
+        calls: &mut Vec<Json>,
+        events: &mut Vec<Json>,
+    ) {
+        while let Some(c) = pending.pop() {
+            let answer = match tools.get(&c.tool) {
+                Some(r) => {
+                    let call = json!({"tool": c.tool, "args": c.args});
+                    // Consecutive identical calls count once.
+                    if calls.last() != Some(&call) {
+                        calls.push(call);
+                    }
+                    Ok(Value::from_json(r))
+                }
+                None => Err(format!("tool-not-found: no tool `{}`", c.tool)),
+            };
+            let d: Dispatch = s.tool_result(lib, &TestHost, c.id, answer);
+            events.extend(d.events);
+            pending.extend(d.calls.into_iter().rev());
+        }
+    }
+
+    let first_user = list
+        .iter()
+        .position(|i| i.get("tool").is_none())
+        .unwrap_or(list.len());
+    for i in &list[..first_user] {
+        tools.insert(i["tool"].as_str().unwrap().to_string(), i["result"].clone());
+    }
+    let mut s = Stream::new();
+    s.push(input);
+    s.finish(lib, &TestHost);
+    let due = s.tool_calls(lib, &TestHost);
+    pump(&mut s, lib, &tools, due, &mut calls, &mut events);
+
+    for i in &list[first_user..] {
+        let root = s.finish(lib, &TestHost).root;
+        if let Some(t) = i.get("tool") {
+            tools.insert(t.as_str().unwrap().to_string(), i["result"].clone());
+        } else if let Some(id) = i.get("click").and_then(Json::as_str) {
+            let Some(at) = locate(id, doc, lib, &root) else {
+                diffs.push(format!("click: `{id}` is not rendered"));
+                continue;
+            };
+            let label = at.props.get("label").and_then(Json::as_str).unwrap_or("");
+            let pointer = at
+                .props
+                .get("action")
+                .map(|_| format!("{}/props/action", at.pointer));
+            match s.dispatch(
+                lib,
+                &TestHost,
+                pointer.as_deref(),
+                at.form.as_deref(),
+                label,
+            ) {
+                Ok(d) => {
+                    events.extend(d.events);
+                    pump(
+                        &mut s,
+                        lib,
+                        &tools,
+                        d.calls.into_iter().rev().collect(),
+                        &mut calls,
+                        &mut events,
+                    );
+                }
+                Err(e) => diffs.push(format!("click `{id}`: {e}")),
+            }
+        } else if let Some([id, text]) = i.get("type").and_then(Json::as_array).map(Vec::as_slice) {
+            let id = id.as_str().unwrap();
+            let Some(at) = locate(id, doc, lib, &root) else {
+                diffs.push(format!("type: `{id}` is not rendered"));
+                continue;
+            };
+            let text = Value::from_json(text);
+            match at
+                .props
+                .get("value")
+                .and_then(|v| v.get("$binding"))
+                .and_then(Json::as_str)
+            {
+                Some(binding) => s.set_state(binding, text),
+                None => {
+                    let name = at.props["name"].as_str().unwrap_or_default().to_string();
+                    s.set_field(at.form.as_deref(), &name, text, Some("input"));
+                }
+            }
+            let due = s.tool_calls(lib, &TestHost);
+            pump(&mut s, lib, &tools, due, &mut calls, &mut events);
+        }
+    }
+
+    // Events in order, each on the keys it lists; `"formName": null` is absent or null.
+    let want = expected["events"].as_array().cloned().unwrap_or_default();
+    let same = want.len() == events.len()
+        && want.iter().zip(&events).all(|(w, a)| {
+            w.as_object()
+                .is_some_and(|w| w.iter().all(|(k, v)| a.get(k).unwrap_or(&Json::Null) == v))
+        });
+    if !same {
+        diffs.push(format!(
+            "events: expected {}, got {}",
+            json!(want),
+            json!(events)
+        ));
+    }
+    if let Some(st) = expected.get("state").and_then(Json::as_object) {
+        for (k, v) in st {
+            let got = s.state().get(k).map_or(Json::Null, Value::to_plain_json);
+            if &got != v {
+                diffs.push(format!("state {k}: expected {v}, got {got}"));
+            }
+        }
+    }
+    if let Some(tc) = expected.get("toolCalls") {
+        if tc != &json!(calls) {
+            diffs.push(format!("toolCalls: expected {tc}, got {}", json!(calls)));
+        }
+    }
+    diffs
 }
 
 #[test]
@@ -346,4 +552,51 @@ fn worked_example_frames_have_no_errors() {
         assert!(r.errors.is_empty(), "after {c:?}: {:?}", r.errors);
         assert!(r.root.is_object(), "after {c:?}: nothing rendered");
     }
+}
+
+/// Level 2 runs on all 12 interaction cases, and a changed event, state value or tool call is
+/// reported.
+#[test]
+fn interaction_harness_runs_and_detects_a_wrong_expectation() {
+    let lib =
+        Library::from_json(&fs::read_to_string(fixtures().join("library.json")).unwrap()).unwrap();
+    let mut ran = 0;
+    for area in fs::read_dir(fixtures()).unwrap().flatten() {
+        for case in fs::read_dir(area.path()).into_iter().flatten().flatten() {
+            let Ok(i) = fs::read_to_string(case.path().join("interactions.json")) else {
+                continue;
+            };
+            let input = fs::read_to_string(case.path().join("input.oui")).unwrap();
+            let doc = Document::parse(&input, &lib, true);
+            let i: Json = serde_json::from_str(&i).unwrap();
+            assert!(interactions(&input, &doc, &lib, &i).is_empty());
+            ran += 1;
+        }
+    }
+    assert_eq!(ran, 12);
+
+    let dir = fixtures().join("actions/006-query-rerun-on-state");
+    let input = fs::read_to_string(dir.join("input.oui")).unwrap();
+    let doc = Document::parse(&input, &lib, true);
+    let case: Json =
+        serde_json::from_str(&fs::read_to_string(dir.join("interactions.json")).unwrap()).unwrap();
+    for (ptr, wrong) in [
+        ("/expected/state/$status", json!("open")),
+        ("/expected/toolCalls/1/args/status", json!("open")),
+        ("/expected/events", json!([{"type": "open_url"}])),
+    ] {
+        let mut c = case.clone();
+        *c.pointer_mut(ptr).unwrap() = wrong;
+        assert!(
+            !interactions(&input, &doc, &lib, &c).is_empty(),
+            "{ptr} change not detected"
+        );
+    }
+    let dir = fixtures().join("state/003-form-scope");
+    let input = fs::read_to_string(dir.join("input.oui")).unwrap();
+    let doc = Document::parse(&input, &lib, true);
+    let mut c: Json =
+        serde_json::from_str(&fs::read_to_string(dir.join("interactions.json")).unwrap()).unwrap();
+    *c.pointer_mut("/expected/events/0/formName").unwrap() = json!(null);
+    assert!(!interactions(&input, &doc, &lib, &c).is_empty());
 }

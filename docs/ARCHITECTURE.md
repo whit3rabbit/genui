@@ -195,8 +195,8 @@ Rules for changing the ABI (all five places in one commit, when to bump `ABI_VER
 ## What is deliberately absent
 
 - **No I/O, threads, clocks or randomness** in either crate. The wasm module imports nothing, and a test fails if it does.
-- **No action runner.** `@ToAssistant`, `@OpenUrl`, `@Set`, `@Reset`, `@Run` and custom actions are data in the summary. Level 2 conformance (running them) is not implemented.
-- **`Query` and `Mutation` never fetch.** References read their declared defaults; `@Run` is a step naming its target.
+- **The runtime makes no call.** `Stream::dispatch` (`runtime.rs`) runs a click's steps: `@Set` and `@Reset` write the stream's state, `@ToAssistant`, `@OpenUrl` and custom actions become events, and `@Run` of a mutation returns a `ToolCall` and suspends the rest of the plan until `Stream::tool_result`. A query `@Run` invalidates it.
+- **`Query` and `Mutation` never fetch.** `Stream::tool_calls` lists the queries due (after `finish`, arguments changed, every query they read has a result, not in a `query-cycle`). The host's results live in `ToolResults` (`eval.rs`), which references read instead of the defaults; mutations read `{status, data, error}` from it, else idle.
 - **No host callbacks over the C ABI.** Custom functions need a Rust `Host`.
 - **No automatic validation.** Rules are checked when the host calls `validate`.
 

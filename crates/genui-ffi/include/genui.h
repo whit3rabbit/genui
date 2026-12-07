@@ -18,8 +18,9 @@
  *    A render result is:
  *      {"root": <summary tree or null>, "errors": [...], "unresolved": [...],
  *       "orphans": [...], "incomplete": bool, "state": {"$name": value, ...}}
- *    Actions inside the tree are data. This library never runs them, never fetches,
- *    and never calls a tool: the host decides what a click does.
+ *    Actions inside the tree are data. This library never fetches, never calls a tool
+ *    and never opens a URL: the runtime calls below say which tool calls are due and
+ *    which events a click produced, and the host carries them out.
  *
  * 4. THREADS. A library handle is immutable and may be shared by any threads. A stream
  *    is used by one thread at a time. Freeing a library while its streams are open is
@@ -97,6 +98,40 @@ int genui_stream_finish(GenuiStream *stream, char **out);
 /* User input: name is a state name with its `$` ("$sel"), value_json any JSON. The next
  * render uses it, and the program's defaults never overwrite it. */
 int genui_stream_set_state(GenuiStream *stream, const char *name, const char *value_json);
+
+/* THE RUNTIME (sections 5.3 and 6). No I/O here either: the host makes every tool call.
+ *
+ * A ToolCall is {"id": n, "kind": "query"|"mutation", "statement": "...", "tool": "...",
+ * "args": {...}, "refresh"?: seconds}. A Dispatch is {"events": [...], "calls": [ToolCall],
+ * "errors": [...]}; events have the shape {type, humanFriendlyMessage, params, formName?,
+ * formState}.
+ *
+ * genui_stream_tool_calls: after finish, the queries due now, as {"calls": [...],
+ * "queries": {name: {"loading", "refetching", "error"}}}. A call is returned once.
+ *
+ * genui_stream_tool_result: the answer to call `id`: result_json on success, or error (a
+ * message; "tool-not-found: ..." reports that code). Exactly one is non-NULL. A query result
+ * replaces its defaults in later renders; a stale one is dropped. A mutation's answer resumes
+ * or stops the action that ran it. Writes a Dispatch.
+ *
+ * genui_stream_dispatch: a click. pointer is the JSON pointer of an action value in the
+ * last render's root ("/props/children/0/props/action"), or NULL for a component with no
+ * action (continue_conversation with label). form is the nearest form's name or NULL.
+ * Steps run in order; @Run of a mutation suspends the rest until its tool_result. Writes a
+ * Dispatch. GENUI_ERR_INVALID_ARGUMENT when the pointer names no action.
+ *
+ * genui_stream_invalidate: fetch a query again on the next tool_calls (refresh, retry).
+ *
+ * genui_stream_set_field: a form field the user changed. form NULL for a page-level field;
+ * component_type NULL or the host's field kind ("input"). */
+int genui_stream_tool_calls(GenuiStream *stream, char **out);
+int genui_stream_tool_result(GenuiStream *stream, uint64_t id, const char *result_json,
+                             const char *error, char **out);
+int genui_stream_dispatch(GenuiStream *stream, const char *pointer, const char *form,
+                          const char *label, char **out);
+int genui_stream_invalidate(GenuiStream *stream, const char *statement);
+int genui_stream_set_field(GenuiStream *stream, const char *form, const char *name,
+                           const char *value_json, const char *component_type);
 
 /* Edit mode: applies a patch program to the current one and returns the merged text
  * (same name replaces, new name appends, `name = null` deletes, unreachable statements

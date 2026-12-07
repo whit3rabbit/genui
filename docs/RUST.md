@@ -634,15 +634,15 @@ The guards in `types.ts` go by shape, so a plain data object shaped like `{type,
 
 ### Actions are data
 
-genui never runs a step (README, "Safety model"). The host decides what each one does, and may refuse. An action prop is `{ "actions": [{ "action", "args" }] }`; for `Button("Inc", Action([@Set($n, $n + 1), @Reset($n), @OpenUrl("https://x.test"), @ToAssistant("hi", {a: 1})]), "primary", @CopyToClipboard("t"))` with `$n = 1` the steps are:
+genui never makes a call (README, "Safety model"). The host decides what each step does, and may refuse; `Stream::dispatch` (API.md section 6.1) can run the steps for it and return the effects as events. An action prop is `{ "actions": [{ "action", "args" }] }`; for `Button("Inc", Action([@Set($n, $n + 1), @Reset($n), @OpenUrl("https://x.test"), @ToAssistant("hi", {a: 1})]), "primary", @CopyToClipboard("t"))` with `$n = 1` the steps are:
 
 | Step | `args` | Suggested handling |
 | --- | --- | --- |
-| `Set` | `["$n", 2]` | The value is evaluated at render time with the current state. Write it with `set_state` and re-render |
+| `Set` | `["$n", 2]` | The summary shows the value evaluated at render time. `Stream::dispatch` evaluates it when the step runs, as spec 6.3 says; prefer it when a plan has several steps |
 | `Reset` | `["$n"]` | Restore defaults (`genui_reset_state` above) |
 | `OpenUrl` | `["https://x.test"]` | `https:` only, through the system browser from Rust. Never navigate the webview: the navigation lock and CSP should forbid it anyway |
 | `ToAssistant` | `["hi", {"a": 1}]` | Fill the composer with the message for the user to send. Sending it unasked lets a reply post as the user |
-| `Run` | `["name"]` | Names a `Query` or `Mutation`. genui never fetches, and genui-lang has no API that feeds a result back (queries read their defaults, `src/eval.rs`), so there is nothing for genui to re-run. Ignore it, or run your own tool call outside genui |
+| `Run` | `["name"]` | Names a `Query` or `Mutation`. genui never fetches. Through `Stream::dispatch` it becomes a `ToolCall` your host makes and answers with `Stream::tool_result`; otherwise ignore it |
 | Custom (`CopyToClipboard`) | `["t"]` | Arguments in the order of the action's `params` in the library. Unknown names: ignore |
 
 A step's arguments are model output. Treat strings as untrusted text: render as text, never as HTML.

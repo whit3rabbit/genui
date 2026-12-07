@@ -108,3 +108,49 @@ public enum ValidationResult: Sendable, Hashable {
     case invalid(rule: String)
     case unchecked(rule: String)
 }
+
+// The runtime (genui.h "THE RUNTIME"). genui never makes a tool call or opens a URL: it says
+// which calls are due and which events a click produced, and the host acts.
+
+/// A tool call the host makes, then answers with `GenuiStream.toolResult` or `toolError`.
+public struct ToolCall: Sendable, Hashable, Codable {
+    public let id: UInt64
+    /// `"query"` or `"mutation"`.
+    public let kind: String
+    /// The `Query` or `Mutation` statement.
+    public let statement: String
+    public let tool: String
+    public let args: JSONValue
+    /// A query's refresh interval in seconds: call `GenuiStream.invalidate` on that timer.
+    public let refresh: Double?
+}
+
+/// A host event (spec section 6.3).
+public struct HostEvent: Sendable, Hashable, Codable {
+    /// `continue_conversation`, `open_url`, or a custom action's name.
+    public let type: String
+    public let humanFriendlyMessage: String
+    public let params: [String: JSONValue]
+    /// The nearest form around the component, when there is one.
+    public let formName: String?
+    public let formState: [String: JSONValue]
+}
+
+/// What a click or a tool answer produced.
+public struct Dispatch: Sendable, Hashable, Codable {
+    public let events: [HostEvent]
+    /// Calls now due: a mutation the action waits on, queries whose arguments changed.
+    public let calls: [ToolCall]
+    public let errors: [LangError]
+}
+
+public struct QueryStatus: Sendable, Hashable, Codable {
+    public let loading: Bool
+    public let refetching: Bool
+    public let error: String?
+}
+
+public struct ToolCalls: Sendable, Hashable, Codable {
+    public let calls: [ToolCall]
+    public let queries: [String: QueryStatus]
+}

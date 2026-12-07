@@ -319,7 +319,7 @@ The action rules this shows:
 - **`ToAssistant` fills the composer**; the user decides whether to send it. Sending it automatically lets a reply talk to the model on the user's behalf.
 - **`OpenUrl` opens `https` only.** Every other scheme (`http`, `file`, `javascript`, custom app schemes) is dropped. A host that wants more care can show the host name and ask first.
 - **`Set` and `Reset` change only genui state** and re-render.
-- **`Run` and custom actions are refused here.** genui never fetches a `Query` or `Mutation`; wiring them to tools is the host's decision.
+- **`Run` and custom actions are refused here.** genui never fetches a `Query` or `Mutation`; wiring them to tools is the host's decision. `GenuiStream.dispatch(pointer:form:label:)` runs a click's steps in genui and returns the tool calls and events for the host to act on (API.md section 6.1).
 
 ### The view
 

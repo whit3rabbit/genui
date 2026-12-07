@@ -76,7 +76,7 @@ None. `WebAssembly.Module.imports(module)` returns `[]`, and `bindings/typescrip
 
 ### Exports
 
-One memory, named `memory`, and 17 functions. The signatures below were read from the module's type, function and export sections (`--profile wasm` build). On wasm32, pointers, `size_t`/`usize` and handles are `i32`; `bool` is passed as `i32`; `int` and `uint32_t` are `i32`.
+One memory, named `memory`, and 22 functions. The signatures below were read from the module's type, function and export sections (`--profile wasm` build). On wasm32, pointers, `size_t`/`usize` and handles are `i32`; `bool` is passed as `i32`; `int` and `uint32_t` are `i32`.
 
 | Export | wasm signature | C declaration |
 | --- | --- | --- |
@@ -97,6 +97,11 @@ One memory, named `memory`, and 17 functions. The signatures below were read fro
 | `genui_stream_set_state` | `(i32 s, i32 name, i32 value) -> i32 rc` | `int genui_stream_set_state(GenuiStream *, const char *name, const char *value_json)` |
 | `genui_merge` | `(i32 current, i32 patch, i32 out) -> i32 rc` | `int genui_merge(const char *current, const char *patch, char **out)` |
 | `genui_validate` | `(i32 value, i32 rules, i32 out) -> i32 rc` | `int genui_validate(const char *value_json, const char *rules_json, char **out)` |
+| `genui_stream_tool_calls` | `(i32 s, i32 out) -> i32 rc` | `int genui_stream_tool_calls(GenuiStream *, char **out)` |
+| `genui_stream_tool_result` | `(i32 s, i64 id, i32 result, i32 error, i32 out) -> i32 rc` | `int genui_stream_tool_result(GenuiStream *, uint64_t id, const char *result_json, const char *error, char **out)`. `id` is an `i64`: a `BigInt` in JavaScript |
+| `genui_stream_dispatch` | `(i32 s, i32 pointer, i32 form, i32 label, i32 out) -> i32 rc` | `int genui_stream_dispatch(GenuiStream *, const char *pointer, const char *form, const char *label, char **out)` |
+| `genui_stream_invalidate` | `(i32 s, i32 statement) -> i32 rc` | `int genui_stream_invalidate(GenuiStream *, const char *statement)` |
+| `genui_stream_set_field` | `(i32 s, i32 form, i32 name, i32 value, i32 type) -> i32 rc` | `int genui_stream_set_field(GenuiStream *, const char *form, const char *name, const char *value_json, const char *component_type)` |
 
 `genui_alloc` and `genui_dealloc` live in [`crates/genui-ffi/src/wasm.rs`](../crates/genui-ffi/src/wasm.rs) and exist only when `target_family = "wasm"`. They are not in `genui.h`. Everything else is `crates/genui-ffi/src/lib.rs`, the same code a native host links.
 

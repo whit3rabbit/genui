@@ -183,14 +183,14 @@ Your app owns the person's input. genui keeps it only inside a stream:
 
 ## 9. Actions
 
-genui never runs an action. A button's action arrives as `{"actions": [{"action": "<name>", "args": [...]}]}`, and your app decides what each step does. Allow a short list and ignore the rest:
+A button's action arrives as `{"actions": [{"action": "<name>", "args": [...]}]}`. You can run the steps yourself, or hand the click to genui's runtime (API.md section 6.1): `dispatch` with the action's JSON pointer runs `@Set`, `@Reset` and `@Run` in order against the stream's state, returns `@ToAssistant`, `@OpenUrl` and custom actions as events, and returns tool calls for `Query` and `Mutation` that your app makes and answers with `tool_result`. Either way genui makes no call and opens nothing: the policy below is still yours, applied to the events and tool calls. Allow a short list and ignore the rest:
 
 | Step | Suggested policy |
 | --- | --- |
 | `ToAssistant(message, context?)` | Put `message` in the message box as a draft the person reads and sends, rather than sending it for them. `context` is hidden data from the model: show it, or drop it |
 | `Set($name, value)`, `Reset($a, ...)` | Local card state. Validate the value as in section 8 |
 | `OpenUrl(url)` | Only if your app opens links: allow `https` only, show the URL, and ask first |
-| `Run(ref)` | Only with `toolCalls` on and a tool runner of your own. It means "execute this tool" |
+| `Run(ref)` | Only with `toolCalls` on and a tool runner of your own. It means "execute this tool". With the runtime, it arrives as a `ToolCall`: run only tools you registered, and answer an unknown one with `tool-not-found:` |
 | Custom actions (library `actions`) | Whatever you define. Each one is an effect you own |
 
 Keep the prompt's `builtinActions` equal to the steps you run. A step you drop silently still teaches the model a button that does nothing.

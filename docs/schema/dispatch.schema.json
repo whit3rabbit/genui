@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/whit3rabbit/genui/docs/schema/dispatch.schema.json",
+  "title": "genui dispatch (ABI version 1)",
+  "description": "What genui_stream_dispatch and genui_stream_tool_result return: the events a click produced and the tool calls now due. See docs/API.md section 6.1.",
+  "type": "object",
+  "required": ["events", "calls", "errors"],
+  "additionalProperties": false,
+  "properties": {
+    "events": {
+      "description": "Host events in the order their steps ran (spec section 6.3).",
+      "type": "array",
+      "items": { "$ref": "#/$defs/hostEvent" }
+    },
+    "calls": {
+      "description": "A mutation the action waits on, and queries whose arguments changed.",
+      "type": "array",
+      "items": { "$ref": "tool-calls.schema.json#/$defs/toolCall" }
+    },
+    "errors": {
+      "description": "Why a step did not run: a mutation already loading, a failed tool call, a limit.",
+      "type": "array",
+      "items": { "$ref": "render-result.schema.json#/$defs/langError" }
+    }
+  },
+  "$defs": {
+    "hostEvent": {
+      "type": "object",
+      "required": ["type", "humanFriendlyMessage", "params", "formState"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "description": "continue_conversation, open_url, or a custom action's name.", "type": "string" },
+        "humanFriendlyMessage": { "description": "The message of continue_conversation; empty for the others.", "type": "string" },
+        "params": {
+          "description": "continue_conversation: {context?}. open_url: {url}. Custom: arguments by param name.",
+          "type": "object"
+        },
+        "formName": { "description": "The nearest form around the component, absent outside a form.", "type": "string" },
+        "formState": {
+          "description": "Inside a form with fields: {formName: fields}. Otherwise every $variable (plain) plus page-level fields and forms. A field is {value, componentType}.",
+          "type": "object"
+        }
+      }
+    }
+  }
+}

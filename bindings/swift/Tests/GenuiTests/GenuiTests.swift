@@ -143,3 +143,50 @@ private func library() throws -> GenuiLibrary {
     try stream.push("root = Stack([])")
     #expect(try stream.finish().errors.isEmpty)
 }
+
+@Test func runtimeQueriesMutationsAndForms() throws {
+    let lib = try library()
+    let s = try lib.makeStream()
+    try s.push("""
+    $title = "Bug"
+    t = Query("list", {}, {n: 0})
+    m = Mutation("create", {title: $title})
+    root = Stack([Metric("N", t.n), Form("f", [Input("note", "Note")]), Button("Go", Action([@Run(m), @Set($title, m.data.title), @ToAssistant("Done")]))])
+    """)
+    #expect(try s.toolCalls().calls.isEmpty)
+    _ = try s.finish()
+    let due = try s.toolCalls()
+    #expect(due.calls.count == 1)
+    #expect(due.queries["t"]?.loading == true)
+    _ = try s.toolResult(id: due.calls[0].id, resultJSON: #"{"n": 4}"#)
+    let root = try s.finish().root
+    guard case .array(let children)? = root["props"]?["children"] else {
+        Issue.record("no children")
+        return
+    }
+    #expect(children.first?["props"]?["value"] == .number(4))
+
+    try s.setField(form: "f", name: "note", valueJSON: #""hi""#, componentType: "input")
+    let pointer = "/props/children/2/props/action"
+    let started = try s.dispatch(pointer: pointer, form: "f")
+    #expect(started.events.isEmpty)
+    #expect(started.calls.first?.kind == "mutation")
+    #expect(started.calls.first?.args["title"] == .string("Bug"))
+    let done = try s.toolResult(id: started.calls[0].id, resultJSON: #"{"title": "Fixed"}"#)
+    #expect(done.events.first?.humanFriendlyMessage == "Done")
+    #expect(done.events.first?.formName == "f")
+    #expect(done.events.first?.formState["f"]?["note"]?["value"] == .string("hi"))
+    #expect(try s.finish().state["$title"] == .string("Fixed"))
+
+    let label = try s.dispatch(pointer: nil, label: "Hello")
+    #expect(label.events.first?.humanFriendlyMessage == "Hello")
+
+    let failed = try s.dispatch(pointer: pointer)
+    let stopped = try s.toolError(id: failed.calls[0].id, message: "tool-not-found: no tool")
+    #expect(stopped.events.isEmpty)
+    #expect(stopped.errors.first?.code == "tool-not-found")
+
+    try s.invalidate("t")
+    #expect(try s.toolCalls().queries["t"]?.refetching == true)
+    #expect(throws: GenuiError.self) { try s.dispatch(pointer: "/props/children/0") }
+}

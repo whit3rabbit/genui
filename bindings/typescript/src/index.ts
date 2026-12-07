@@ -9,10 +9,12 @@
 // calls genui-lang from Rust and uses only ./types.ts.
 
 import type {
+  Dispatch,
   Json,
   LibrarySpec,
   PromptOptions,
   RenderResult,
+  ToolCalls,
   ValidationResult,
 } from "./types.ts";
 
@@ -56,6 +58,12 @@ interface Exports {
   genui_stream_render(s: number, out: number): number;
   genui_stream_finish(s: number, out: number): number;
   genui_stream_set_state(s: number, name: number, value: number): number;
+  genui_stream_tool_calls(s: number, out: number): number;
+  // uint64_t is a wasm i64: a BigInt in JavaScript.
+  genui_stream_tool_result(s: number, id: bigint, result: number, error: number, out: number): number;
+  genui_stream_dispatch(s: number, pointer: number, form: number, label: number, out: number): number;
+  genui_stream_invalidate(s: number, statement: number): number;
+  genui_stream_set_field(s: number, form: number, name: number, value: number, componentType: number): number;
   genui_merge(current: number, patch: number, out: number): number;
   genui_validate(value: number, rules: number, out: number): number;
 }
@@ -343,6 +351,101 @@ export class Stream extends Handle {
           core.cstr(t, JSON.stringify(value), "value"),
         ),
       );
+    });
+  }
+
+  /** After `finish`: the queries due now, each returned once, and every query's fetch
+   * state. Make each call, then answer it with `toolResult` or `toolError`. */
+  toolCalls(): ToolCalls {
+    return this.#json((h, out) => this.core.x.genui_stream_tool_calls(h, out));
+  }
+
+  /** The result of tool call `id`. A query result replaces its defaults in later renders; a
+   * mutation's resumes the action that ran it. Returns that action's events and the calls
+   * now due. */
+  toolResult(id: number, result: Json): Dispatch {
+    return this.#answer(id, JSON.stringify(result), null);
+  }
+
+  /** Tool call `id` failed. A message starting `tool-not-found:` reports that code (the host
+   * has no such tool). A failed mutation stops the action that ran it. */
+  toolError(id: number, message: string): Dispatch {
+    return this.#answer(id, null, message);
+  }
+
+  /** A click. `pointer` is the JSON pointer of an action value in the last render's `root`
+   * (`/props/children/0/props/action`), or null for a component with no action, which sends
+   * `continue_conversation` with `label`. `form` is the nearest form's name. */
+  dispatch(pointer: string | null, options: { form?: string; label?: string } = {}): Dispatch {
+    const core = this.core;
+    return core.run((t) => {
+      const out = core.slot(t);
+      const opt = (s: string | undefined, name: string) =>
+        s === undefined ? 0 : core.cstr(t, s, name);
+      core.check(
+        core.x.genui_stream_dispatch(
+          this.handle,
+          pointer === null ? 0 : core.cstr(t, pointer, "pointer"),
+          opt(options.form, "form"),
+          opt(options.label, "label"),
+          out,
+        ),
+      );
+      return JSON.parse(core.takeString(out)) as Dispatch;
+    });
+  }
+
+  /** Fetch query `statement` again on the next `toolCalls` (a refresh timer, a retry). */
+  invalidate(statement: string): void {
+    const core = this.core;
+    core.run((t) => {
+      core.check(core.x.genui_stream_invalidate(this.handle, core.cstr(t, statement, "statement")));
+    });
+  }
+
+  /** A form field the user changed: `form` is the nearest form's name, or null for a
+   * page-level field. It reaches the host in each event's `formState`. */
+  setField(form: string | null, name: string, value: Json, componentType?: string): void {
+    const core = this.core;
+    core.run((t) => {
+      core.check(
+        core.x.genui_stream_set_field(
+          this.handle,
+          form === null ? 0 : core.cstr(t, form, "form"),
+          core.cstr(t, name, "name"),
+          core.cstr(t, JSON.stringify(value), "value"),
+          componentType === undefined ? 0 : core.cstr(t, componentType, "componentType"),
+        ),
+      );
+    });
+  }
+
+  #answer(id: number, result: string | null, error: string | null): Dispatch {
+    if (!Number.isSafeInteger(id) || id < 0) {
+      throw new GenuiError(ErrorCode.invalidArgument, "id must be a tool call's id");
+    }
+    const core = this.core;
+    return core.run((t) => {
+      const out = core.slot(t);
+      core.check(
+        core.x.genui_stream_tool_result(
+          this.handle,
+          BigInt(id),
+          result === null ? 0 : core.cstr(t, result, "result"),
+          error === null ? 0 : core.cstr(t, error, "error"),
+          out,
+        ),
+      );
+      return JSON.parse(core.takeString(out)) as Dispatch;
+    });
+  }
+
+  #json<T>(call: (h: number, out: number) => number): T {
+    const core = this.core;
+    return core.run((t) => {
+      const out = core.slot(t);
+      core.check(call(this.handle, out));
+      return JSON.parse(core.takeString(out)) as T;
     });
   }
 
