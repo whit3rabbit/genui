@@ -223,7 +223,8 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | [`crates/genui-ffi`](crates/genui-ffi) | C ABI over `genui-lang` ([`genui.h`](crates/genui-ffi/include/genui.h)), JSON in and out. Builds as a static library, an `rlib`, and a WebAssembly module |
 | [`bindings/swift`](bindings/swift) | Swift package over the C ABI (`GenuiFFI.xcframework`), macOS and iOS |
 | [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri |
-| [`docs/`](docs/README.md) | Architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, WebAssembly, testing |
+| [`bindings/python`](bindings/python) | Python over the C ABI with `ctypes` (standard library only), loading `genui-ffi` built as a shared library |
+| [`docs/`](docs/README.md) | Architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, Python, WebAssembly, testing |
 
 ## Conformance
 
@@ -232,7 +233,7 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | Check | Status |
 | --- | --- |
 | Level 1 fixtures (parse, render, errors, state, merge, streaming), Rust | 59 of 59 |
-| Level 1 program cases through Swift and through WebAssembly | The cases without streaming chunks, a patch, rules, or `@Upper` (46 when the TypeScript suite counts them) |
+| Level 1 program cases through Swift, WebAssembly and Python | The cases without streaming chunks, a patch, rules, or `@Upper` (46 when the TypeScript and Python suites count them) |
 | Level 2 (`interactions.json`, running actions), Rust, Swift and WebAssembly | 12 of 12 in each, with test renderers for `Form`, `Input` and `Button` |
 | System prompt vs lang-core | Byte-identical on swift-lang's shared fixture, from Rust, Swift, and WebAssembly |
 | Every prefix of every fixture, streamed | Renders without panicking |
