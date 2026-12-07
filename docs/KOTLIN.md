@@ -25,7 +25,7 @@ JVM:
 ```bash
 cd bindings/kotlin
 ./build-native.sh host        # native/host/libgenui_jni.{dylib,so}
-gradle jar                    # build/libs/genui-0.1.0.jar
+gradle jar                    # build/libs/genui-0.2.0.jar
 ```
 
 Put the jar on the classpath and the native library on `java.library.path` (`-Djava.library.path=<dir>`). `Native` calls `System.loadLibrary("genui_jni")` on first use.
