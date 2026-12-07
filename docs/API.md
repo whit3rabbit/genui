@@ -280,7 +280,7 @@ Ownership: `const char *` arguments are borrowed for the call. A `char **out` re
 
 The WebAssembly build also exports `genui_alloc(len)` and `genui_dealloc(ptr, len)` (`src/wasm.rs`, not in the header); see [WASM.md](WASM.md).
 
-Known issue: `genui_stream_push` checks the size limit against the previous reply's text before a push after `genui_stream_finish` clears it, so the first push of a new reply fails with code 4 when the old reply plus the chunk pass 512 KiB.
+A push after `genui_stream_finish` starts a new reply, so only the new reply's bytes count toward the 512 KiB limit of `genui_stream_push`.
 
 ### 6.1 The runtime
 

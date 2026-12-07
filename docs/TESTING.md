@@ -170,7 +170,7 @@ Reads `include/genui.h` and `src/lib.rs` as text (`include_str!`).
 
 ### `surface.rs`
 
-Calls every entry point from Rust: bad and valid library specs with `genui_last_error`, prompt and render, a stream with a split UTF-8 character and user state, the size limit on `genui_stream_push` (and that a push after `finish` counts only the new reply), merge and validate (including `unchecked`), and null handles and null output pointers. Each of the 15 exports is called here or in `abi.rs`.
+Calls every entry point from Rust: bad and valid library specs with `genui_last_error`, prompt and render, a stream with a split UTF-8 character and user state, the size limit on `genui_stream_push` (and that a push after `finish` counts only the new reply), merge and validate (including `unchecked`), and null handles and null output pointers. Each of the 20 exports is called here or in `abi.rs`.
 
 ### `c_smoke.rs` and `tests/c/smoke.c`
 
