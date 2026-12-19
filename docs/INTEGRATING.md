@@ -209,7 +209,7 @@ All codes are listed in API.md section 3.
 
 ## 11. Limits and threads
 
-- Every input is bounded (512 KiB of program, 200,000 evaluation steps, and the rest in the README's safety model). Each limit reports an error; nothing hangs.
+- Every input is bounded (512 KiB of program, 200,000 evaluation steps, and the other [evaluation limits](ARCHITECTURE.md#limits-and-the-evaluation-budget)). Each limit reports an error; nothing hangs.
 - A library is safe to share across threads. A stream is used by one thread or task at a time.
 - The WebAssembly build is many times slower than native, and the step budget counts work, not time. In a browser, run genui in a Worker you can terminate (TYPESCRIPT.md section 3).
 - The library spec is parsed once. Keep the loaded library for the life of the app.
@@ -240,7 +240,7 @@ Expected output: the text `Tip at 18%: 18`, the slider bound to `$bill`, and a d
 
 ### Rust
 
-Install: `cargo add genui-lang` and `cargo add serde_json --features preserve_order` (README, Install). More: [RUST.md](RUST.md).
+Install: `cargo add genui-lang` and `cargo add serde_json --features preserve_order`. More: [RUST.md](RUST.md).
 
 ```rust
 use genui_lang::{system_prompt, Library, NoHost, Stream, Value};
@@ -308,7 +308,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### Swift
 
-Install: build the xcframework from a checkout and add `bindings/swift` as a path dependency (README, Install). More: [SWIFT.md](SWIFT.md), including a SwiftUI renderer.
+Install: build the xcframework from a checkout and add `bindings/swift` as a path dependency. More: [SWIFT.md](SWIFT.md), including a SwiftUI renderer.
 
 ```swift
 import Foundation
@@ -365,7 +365,7 @@ The force unwraps keep the recipe short. A real renderer treats each missing or 
 
 ### TypeScript
 
-Install: build the WebAssembly module from a checkout and `npm install` the package by path (README, Install). Node 22.18 or later runs this file directly. More: [TYPESCRIPT.md](TYPESCRIPT.md), including browsers, Workers and a React renderer.
+Install: build the WebAssembly module from a checkout and `npm install` the package by path. Node 22.18 or later runs this file directly. More: [TYPESCRIPT.md](TYPESCRIPT.md), including browsers, Workers and a React renderer.
 
 ```ts
 import { readFile } from "node:fs/promises";

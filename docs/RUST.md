@@ -26,12 +26,12 @@ Related docs: [API.md](API.md) for every JSON shape and error code, [ARCHITECTUR
 
 ```toml
 [dependencies]
-genui-lang = "0.1"
+genui-lang = "0.3"
 serde_json = { version = "1", features = ["preserve_order"] }
 indexmap = "2"   # only if you implement `Host` (its argument is an IndexMap)
 ```
 
-Until the crate is on crates.io, use git or a path:
+To use a revision from the repository, choose a Git or path dependency instead.
 
 ```toml
 genui-lang = { git = "https://github.com/whit3rabbit/genui" }
@@ -635,7 +635,7 @@ The guards in `types.ts` go by shape, so a plain data object shaped like `{type,
 
 ### Actions are data
 
-genui never makes a call (README, "Safety model"). The host decides what each step does, and may refuse; `Stream::dispatch` (API.md section 6.1) can run the steps for it and return the effects as events. An action prop is `{ "actions": [{ "action", "args" }] }`; for `Button("Inc", Action([@Set($n, $n + 1), @Reset($n), @OpenUrl("https://x.test"), @ToAssistant("hi", {a: 1})]), "primary", @CopyToClipboard("t"))` with `$n = 1` the steps are:
+genui never makes a tool call or opens a URL. The host decides what each step does, and may refuse; `Stream::dispatch` (API.md section 6.1) can run the steps for it and return the effects as events. An action prop is `{ "actions": [{ "action", "args" }] }`; for `Button("Inc", Action([@Set($n, $n + 1), @Reset($n), @OpenUrl("https://x.test"), @ToAssistant("hi", {a: 1})]), "primary", @CopyToClipboard("t"))` with `$n = 1` the steps are:
 
 | Step | `args` | Suggested handling |
 | --- | --- | --- |

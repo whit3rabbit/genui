@@ -1,5 +1,7 @@
 # genui documentation
 
+Browse the [documentation site](https://whit3rabbit.github.io/genui/), try [interactive examples](https://whit3rabbit.github.io/genui/components.html), or open the [API reference](https://whit3rabbit.github.io/genui/api.html). The [local preview instructions](TESTING.md#11-documentation-site) build the same site from this checkout.
+
 | Doc | For | What it holds |
 | --- | --- | --- |
 | [INTEGRATING.md](INTEGRATING.md) | App authors | Adding genui to an app: the decisions (fence or tool, library, prompt, state, actions, errors), a test checklist, and one tested recipe each for Rust, Swift, TypeScript and C |

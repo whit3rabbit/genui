@@ -1,0 +1,7 @@
+root = Col([Card([Title("Table reservation"), guests, buttons], "outline", 4)])
+$n = 2
+guests = Title($n + ($n == 1 ? " guest" : " guests"), "2xl")
+buttons = Row([
+  Button("Remove", @Set($n, $n - 1), "outline", "primary", "md", null, $n <= 1),
+  Button("Add guest", @Set($n, $n + 1))
+], 2)

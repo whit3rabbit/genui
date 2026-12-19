@@ -5,7 +5,7 @@ name: Publish
 # Auth: the CARGO_REGISTRY_TOKEN secret when it is set, otherwise trusted publishing (GitHub's
 # OIDC token traded for a short-lived crates.io token). Trusted publishing can be set up only
 # for a crate that already exists, so the first release needs the secret. Once both crates have
-# a trusted publisher on crates.io, delete the secret and revoke the token (README, "Publishing").
+# a trusted publisher on crates.io, delete the secret and revoke the token (docs/TESTING.md, "Publishing").
 on:
   push:
     tags: ["v*"]

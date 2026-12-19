@@ -32,8 +32,8 @@ flowchart TD
 ```
 
 - `genui-lang` is the whole language. It is `#![forbid(unsafe_code)]` (`crates/genui-lang/src/lib.rs:20`) and depends only on `serde`, `serde_json`, `indexmap` and `regex`.
-- `genui-ffi` is a thin C ABI over it: strings in, JSON strings out. All `unsafe` lives here.
-- Swift and TypeScript never see Rust types. They call the same C functions and decode the same JSON (AGENTS.md invariant 6).
+- `genui-ffi` exposes the C ABI. The Kotlin binding reaches it through the `genui-jni` shim. These two crates contain the workspace's `unsafe` code.
+- Swift, TypeScript, Python, Go and Kotlin use the same C functions and decode the same JSON (AGENTS.md invariant 6).
 
 ## The pipeline
 

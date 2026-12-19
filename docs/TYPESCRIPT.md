@@ -43,6 +43,7 @@ sh build-wasm.sh          # or: npm run build:wasm
 | `genui/types` | `./src/types.ts` (types and guards only, no wasm) |
 | `genui/copilotkit` | `./src/copilotkit.ts` (genui as a CopilotKit tool, [COPILOTKIT.md](COPILOTKIT.md)) |
 | `genui/genui_ffi.wasm` | `./genui_ffi.wasm` |
+| `genui/intelligent-ui.json` | Optional [Intelligent UI library](WASM.md#component-library) with 50 components and 59 functions |
 
 What that means for a consumer:
 - **Node** 22.18 or later runs the `.ts` files directly (type stripping, `engines` in `package.json`). Node refuses to strip types under `node_modules`, so a copy inside `node_modules` will not load. A symlink (what `npm install <path>` and workspaces create) works, because Node resolves it to the real path. Checked with a symlink on Node 22.22.

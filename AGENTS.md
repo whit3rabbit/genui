@@ -1,6 +1,6 @@
 # AGENTS.md: genui
 
-genui is OpenUI Lang 1.1 in Rust, with a C ABI and bindings for Swift, TypeScript (WebAssembly) and Python (`ctypes`). Users and the public API are in [README.md](README.md); the full documentation is in [docs/](docs/README.md) (ARCHITECTURE.md for internals, API.md for the wire format and JSON schemas, TESTING.md for every suite). This file holds the rules and the lessons for changing it.
+genui is OpenUI Lang 1.1 in Rust, with a C ABI and bindings for Swift, TypeScript (WebAssembly) and Python (`ctypes`). Start with [README.md](README.md) and the [API reference](docs/API.md); the full documentation is in [docs/](docs/README.md) (ARCHITECTURE.md for internals, API.md for the wire format and JSON schemas, TESTING.md for every suite). This file holds the rules and the lessons for changing it.
 
 ## 1. Invariants
 
@@ -9,7 +9,7 @@ genui is OpenUI Lang 1.1 in Rust, with a C ABI and bindings for Swift, TypeScrip
 3. **Streaming equals parsing.** A stream re-parses the whole buffer on each render, so the finished result is exactly a batch render. Do not add incremental state that could make them differ.
 4. **`unchecked` is never valid.** When a regex pattern's meaning could differ between ECMAScript and Rust's `regex`, the answer is `Validation::Unchecked`. Every binding keeps that as its own case.
 5. **The WebAssembly module imports nothing.** A test fails on any import. Do not add a dependency that pulls in `wasm-bindgen`, `getrandom` or a clock.
-6. **The JSON is the wire format.** The C ABI, the Swift, Kotlin, TypeScript and Go types and the Python `TypedDict`s all describe the same JSON (`Rendered` plus `state`). Change one and you change them all, plus the README's JSON section and `docs/API.md` (with its JSON Schemas in `docs/schema/`).
+6. **The JSON is the wire format.** The C ABI, the Swift, Kotlin, TypeScript and Go types and the Python `TypedDict`s all describe the same JSON (`Rendered` plus `state`). Change one and you change them all, plus `docs/API.md` (with its JSON Schemas in `docs/schema/`).
 7. **Dependencies:** `genui-lang` has `serde`, `serde_json` (`preserve_order`: positional arguments map by schema key order), `indexmap` and `regex`. The bindings have none (no `wasm-bindgen`, no npm packages, no Swift packages, no Python packages: `ctypes` only; Kotlin uses Gradle's Kotlin plugin and `kotlin-test-junit` for tests only). Ask the owner before adding any.
 
 ## 2. Layout
@@ -53,9 +53,9 @@ cargo test --locked
 GENUI_RANDOM_CASES=100000 cargo test --locked --release -p genui-lang --test random
 ```
 
-The Linux CI jobs also run under `act`; the commands are in the README's CI section. Run each job with `-j <job>`: the `swift` job needs macOS and cannot run there.
+The Linux CI jobs also run under `act`; the commands are in `docs/TESTING.md` section 10. Run each job with `-j <job>`: the `swift` job needs macOS and cannot run there.
 
-Docs quote each other. `docs/TESTING.md` section 10 points at the README's CI section, and the README's Publishing section describes `publish.yml` step by step: change a workflow and update both.
+Keep workflow docs in sync. `docs/TESTING.md` sections 10 to 12 cover CI, Pages and publishing. Update the relevant section and README links when changing a workflow.
 
 ## 4. Changing the C ABI
 

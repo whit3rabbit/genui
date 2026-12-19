@@ -2,7 +2,38 @@
 
 `genui_ffi.wasm` is the C ABI of [`crates/genui-ffi/include/genui.h`](../crates/genui-ffi/include/genui.h) compiled for `wasm32-unknown-unknown`, plus two memory exports. It imports nothing. This page is for driving it from any wasm host: JavaScript without the wrapper, wasmtime, wasmer, wazero, and so on.
 
-Related docs:
+## Component library
+
+The [Intelligent UI spec](libraries/intelligent-ui.json) defines 50 components and 59 functions. Load the spec once and reuse the library across renders. WebAssembly returns the component tree. Your host draws each node and handles user input.
+
+<!-- picker -->
+
+The [component catalog](libraries/README.md) covers every component. The previews use a small browser renderer for these examples. Your app can choose its own views and styling.
+
+### Load all components
+
+After [building the module](#1-building), use the TypeScript package in a Node ES module. The spec ships alongside the binary so apps with a custom library can skip it.
+
+```ts
+import { readFile } from "node:fs/promises";
+import { loadGenui } from "genui";
+
+const wasm = new URL(import.meta.resolve("genui/genui_ffi.wasm"));
+const spec = new URL(import.meta.resolve("genui/intelligent-ui.json"));
+const genui = await loadGenui(await readFile(wasm));
+const library = genui.library(await readFile(spec, "utf8"));
+try {
+  const frame = library.render('root = Card([Title("Journey"), Badge("Booked", "success")])');
+  console.log(frame.root);
+} finally {
+  library.free();
+}
+```
+
+For a browser, serve both files with your app and use the [browser loader](TYPESCRIPT.md#browser). Pass the spec text to `genui.library`. For a raw WASM host, pass the same JSON to `genui_library_new`.
+
+### Related guides
+
 - [TYPESCRIPT.md](TYPESCRIPT.md): the TypeScript wrapper (`bindings/typescript/src/index.ts`), which is the reference client of the protocol below.
 - [API.md](API.md): every JSON shape (library spec, render result, error codes, validation, prompt options).
 - [ARCHITECTURE.md](ARCHITECTURE.md): how parsing, streaming, state and the evaluation budget work inside.
@@ -196,7 +227,7 @@ JavaScript receives `i32` results as signed numbers. A pointer at or above 2 GiB
 
 - **No I/O.** With no imports, the module has no way to call anything outside itself: no files, network, clock, randomness or host functions. It can only compute on its own memory and return.
 - **Memory isolation.** The module can read and write only its own linear memory. Each instance has its own memory, so two instances share nothing. What it can see is what you copied in.
-- **The same limits as native.** The code is the same, so the same bounds apply: 512 KiB of source, 4,096 statements, nesting depth, 200,000 evaluation steps, 10,000 array items, 128 levels of evaluation (README, "Safety model"; constants listed in AGENTS.md invariant 2). A render of text over 512 KiB returns `0` with a `limit-exceeded` error entry in the result, not `GENUI_ERR_LIMIT`; `genui_stream_push` and `genui_merge` return `GENUI_ERR_LIMIT`.
+- **The same limits as native.** The code is the same, so the same bounds apply: 512 KiB of source, 4,096 statements, nesting depth, 200,000 evaluation steps, 10,000 array items, 128 levels of evaluation ([evaluation limits](ARCHITECTURE.md#limits-and-the-evaluation-budget)). A render of text over 512 KiB returns `0` with a `limit-exceeded` error entry in the result, not `GENUI_ERR_LIMIT`; `genui_stream_push` and `genui_merge` return `GENUI_ERR_LIMIT`.
 - **Actions are data.** As natively, `Query`, `Mutation` and actions come back in the JSON and are never run. The module runs the [built-in library functions](API.md#built-in-library-functions); there is no host callback for others, so those give `null` and a `runtime-error` entry.
 
 What a host should still limit:

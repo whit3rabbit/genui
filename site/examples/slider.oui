@@ -1,0 +1,4 @@
+root = Col([Card([Title("Workspace plan"), cost, seats, Caption("$12 per seat per month")], "outline", 4)])
+$seats = 5
+cost = Title("$" + ($seats * 12) + " / month", "2xl")
+seats = Slider($seats, 1, 20, 1, "Seats")

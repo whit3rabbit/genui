@@ -35,6 +35,12 @@ genui.validate("", { required: true });         // { result: "invalid", rule: "r
 - **Threads:** an instance is single-threaded. Each Worker loads its own.
 - **`./types`** exports only the JSON types (`RenderResult`, `LangError`, `Json`, guards). A Tauri app that renders in Rust and sends the JSON to its webview can use these without the wasm.
 
+## Intelligent UI components
+
+`npm run build:wasm` also copies the [Intelligent UI spec](../../docs/libraries/intelligent-ui.json) and its MIT notice. To enable all 50 components and 59 functions, load `genui/intelligent-ui.json` as the library spec. In Node, use `await readFile(new URL(import.meta.resolve("genui/intelligent-ui.json")), "utf8")` with `readFile` from `node:fs/promises`. In a browser, serve the JSON alongside the WASM file.
+
+See the [loading example](../../docs/WASM.md#load-all-components). Your app supplies the views for the returned component tree.
+
 ## Content Security Policy
 
 Compiling WebAssembly in a page needs `'wasm-unsafe-eval'` in `script-src`. If your CSP cannot allow that, run genui in the backend: Rust (`genui-lang`), or Node with this package. Then send the JSON to the page and use `./types` there.

@@ -1,8 +1,12 @@
 # genui API reference
 
-The wire format is JSON: a library spec goes in, a render result comes out. This page is the contract for that JSON, the error codes, the validation rules, the prompt options and the C ABI. How the pipeline works inside is in [ARCHITECTURE.md](ARCHITECTURE.md). Binding usage is in [RUST.md](RUST.md), [SWIFT.md](SWIFT.md), [TYPESCRIPT.md](TYPESCRIPT.md) and [WASM.md](WASM.md).
+A render takes a library spec and a model reply. It returns a tree of components, state and diagnostics. This reference covers the JSON formats, error codes, validation rules, prompt options and C ABI.
 
-JSON Schemas (draft 2020-12):
+See the [architecture guide](ARCHITECTURE.md) for the pipeline or the [integration guide](INTEGRATING.md) for working examples.
+
+## JSON schemas
+
+Use these draft 2020-12 schemas to check the JSON crossing the C ABI.
 
 | File | Describes |
 | --- | --- |

@@ -1,0 +1,10 @@
+root = Col([Card([Title("Trip checklist"), tasks, Divider(), Caption(done + " of 3 packed")], "outline", 4)])
+$passport = true
+$camera = false
+$charger = false
+tasks = Col([
+  Checkbox($passport, "Passport", true),
+  Checkbox($camera, "Camera", true),
+  Checkbox($charger, "Phone charger", true)
+], 3)
+done = ($passport ? 1 : 0) + ($camera ? 1 : 0) + ($charger ? 1 : 0)

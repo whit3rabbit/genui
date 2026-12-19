@@ -1,0 +1,14 @@
+root = Col([Card([header, Title(total + " km", "2xl"), plot], "outline", 3)])
+$view = "Run"
+header = Row([Title("Weekly distance"), SegmentedControl($view, ["Run", "Walk"])], 2, "center", "between")
+total = @Sum(@Each(data, "d", $view == "Run" ? d.run : d.walk))
+plot = Chart("bar", data, "day", [$view == "Run" ? "run" : "walk"])
+data = [
+  {day: "Mon", run: 3, walk: 7},
+  {day: "Tue", run: 7, walk: 4},
+  {day: "Wed", run: 5, walk: 3},
+  {day: "Thu", run: 9, walk: 6},
+  {day: "Fri", run: 4, walk: 2},
+  {day: "Sat", run: 12, walk: 9},
+  {day: "Sun", run: 8, walk: 5}
+]

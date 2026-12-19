@@ -24,6 +24,25 @@ test("ABI version and a module that imports nothing", () => {
   assert.deepEqual(WebAssembly.Module.imports(module), []);
 });
 
+test("the package exports the complete Intelligent UI spec in schema key order", () => {
+  const spec = readFileSync(new URL(import.meta.resolve("genui/intelligent-ui.json")), "utf8");
+  assert.equal(spec, readFileSync(join(here, "../../../docs/libraries/intelligent-ui.json"), "utf8"));
+  const { components, functions } = JSON.parse(spec);
+  assert.equal(Object.keys(components).length, 50);
+  assert.equal(Object.keys(functions).length, 59);
+  const lib = genui.library(spec);
+  try {
+    const frame = lib.render('root = Col([Badge(@Upper("ready"), "success")])');
+    assert.deepEqual(frame.errors, []);
+    assert.deepEqual(frame.root, {
+      type: "Col",
+      props: { children: [{ type: "Badge", props: { text: "READY", color: "success" } }] },
+    });
+  } finally {
+    lib.free();
+  }
+});
+
 // Level 1 program cases: input.oui + expected.json. Streaming, editing and validation
 // cases need chunks, a patch or rules, and are covered by the Rust suite.
 test("conformance program cases render as expected", (t) => {

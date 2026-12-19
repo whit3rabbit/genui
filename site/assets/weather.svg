@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2=".6" y2="1">
+      <stop stop-color="#ffe16b"/><stop offset="1" stop-color="#ff930e"/>
+    </linearGradient>
+    <linearGradient id="blue" x1=".2" y1="0" x2=".7" y2="1">
+      <stop stop-color="#edf6ff"/><stop offset=".6" stop-color="#b3d6ff"/><stop offset="1" stop-color="#80aaf6"/>
+    </linearGradient>
+    <g id="sun">
+      <circle r="22" fill="url(#gold)"/>
+      <path d="M0-35v6M0 29v6M-35 0h6M29 0h6M-25-25l5 5M20 20l5 5M-25 25l5-5M20-20l5-5" fill="none" stroke="#ffb326" stroke-width="5.5" stroke-linecap="round"/>
+    </g>
+    <path id="cloud" fill="url(#blue)" d="M20 61a15 15 0 0 1-2-30 21 21 0 0 1 40 2 14 14 0 0 1 2 28Z"/>
+  </defs>
+  <style>g[id^="show"]{display:none}g:target{display:block}</style>
+  <g id="show-sun"><use href="#sun" x="40" y="40"/></g>
+  <g id="show-cloud"><use href="#cloud" y="3"/></g>
+  <g id="show-cloud-sun"><use href="#sun" transform="translate(31 31) scale(.79)"/><use href="#cloud" transform="translate(10 16) scale(.9)"/></g>
+  <g id="show-cloud-rain"><use href="#cloud" y="-9"/><path d="m26 60-4 10m20-10-4 13m20-13-4 10" stroke="#4d8ff7" stroke-linecap="round" stroke-width="6"/></g>
+</svg>

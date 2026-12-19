@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 210" fill="none">
+  <defs>
+    <pattern id="mesh" width="72" height="36" patternUnits="userSpaceOnUse">
+      <path d="M0 0 72 36M72 0 0 36" stroke="#9270ed" stroke-opacity=".19" stroke-width=".8"/>
+    </pattern>
+    <linearGradient id="glass" x2=".9" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#ebe8ff"/>
+    </linearGradient>
+    <linearGradient id="tile" x1=".1" y1="0" x2=".8" y2="1">
+      <stop stop-color="#b49aff"/><stop offset=".47" stop-color="#8456ff"/><stop offset="1" stop-color="#5420e7"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#916fff"/><stop offset=".46" stop-color="#652df3"/><stop offset=".5" stop-color="#8153ff"/><stop offset=".54" stop-color="#5112cc"/><stop offset="1" stop-color="#7441ed"/>
+    </linearGradient>
+    <linearGradient id="light">
+      <stop stop-color="#d4c7ff"/><stop offset=".48" stop-color="#ede8ff"/><stop offset=".52" stop-color="#ac95ff"/><stop offset="1" stop-color="#c8bbff"/>
+    </linearGradient>
+    <filter id="blur" x="-.5" y="-.7" width="2" height="2.4">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+    <g id="cube">
+      <path d="M0-12 22-1V23L0 34-22 23V-1Z" fill="url(#edge)"/>
+      <path d="m0-12 22 11L0 10-22-1Z" fill="#a585ff"/>
+      <path d="M-22-1 0 10 22-1M0 10v24" stroke="#c8aaff" stroke-width="1"/>
+    </g>
+    <path id="face" d="M-90-5-10-45Q0-50 10-45L90-5Q100 0 90 5L10 45Q0 50-10 45L-90 5Q-100 0-90-5Z"/>
+    <path id="side" d="M-95 0v10q0 2 5 5l80 40q10 5 20 0l80-40q5-3 5-5V0Z"/>
+    <g id="base" stroke="#a086fc" stroke-width="1">
+      <use href="#side" fill="url(#light)"/>
+      <use href="#face" fill="url(#glass)"/>
+      <use href="#face" transform="scale(.94)" stroke="#fff" stroke-width="2"/>
+    </g>
+    <path id="spark" d="M0-12C1-3 3-1 11 0 3 1 1 3 0 12-1 3-3 1-11 0-3-1-1-3 0-12Z" fill="#7852ff"/>
+  </defs>
+  <rect width="800" height="210" fill="url(#mesh)"/>
+  <g stroke="#9469fa" stroke-dasharray="4 5" stroke-linecap="round" stroke-width="1.6">
+    <path d="M-10 165 136 92l97 49q12 6 24 0l77-39M465 102l77-39q12-6 24 0l115 57 145-73"/>
+    <path d="m140 90 94-47q10-5 20 0l86 43m122 37 87 43q10 5 20 0l83-42" opacity=".5"/>
+  </g>
+  <g fill="#8256ff" stroke="#fff" stroke-width="2">
+    <circle cx="245" cy="144" r="4.5"/><circle cx="554" cy="60" r="4.5"/>
+    <circle cx="66" cy="127" r="4"/><circle cx="730" cy="95" r="4"/>
+  </g>
+  <g transform="translate(400 124)">
+    <use href="#face" y="23" filter="url(#blur)" fill="#7146db" opacity=".42"/>
+    <use href="#base" y="8"/>
+    <use href="#face" y="3" fill="#a596fc" filter="url(#blur)"/>
+    <use href="#base" y="-20"/>
+    <use href="#face" y="-25" fill="#8351fc" filter="url(#blur)" opacity=".8"/>
+    <g transform="translate(0 -49)">
+      <use href="#side" fill="url(#edge)" stroke="#6625ec"/>
+      <use href="#face" fill="url(#tile)" stroke="#9d7aff"/>
+      <use href="#face" transform="scale(.968)" stroke="#d2baff" opacity=".65"/>
+      <g fill="white">
+        <path d="M-41-5-3-24q3-1.5 6 0L41-5 3 14q-3 1.5-6 0Z"/>
+        <path d="m-41 5 7-3.5 31 15.5q3 1.5 6 0L34 1.5 41 5 3 24q-3 1.5-6 0Z" opacity=".8"/>
+      </g>
+    </g>
+  </g>
+  <!-- Input and output panels stand upright on the same isometric grid. -->
+  <g transform="translate(157 103)">
+    <ellipse cy="51" rx="66" ry="16" fill="#9874ef" opacity=".34" filter="url(#blur)"/>
+    <g transform="matrix(1 .39 0 1 -56 -63)">
+      <rect x="-6" y="4" width="112" height="87" rx="9" fill="url(#light)" stroke="#b9a6fb"/>
+      <rect width="112" height="87" rx="9" fill="url(#glass)" stroke="#a991ff"/>
+      <path d="M0 21H112" stroke="#d1c4ff"/>
+      <g fill="#af97ff"><circle cx="11" cy="11" r="2.6"/><circle cx="20" cy="11" r="2.6"/><circle cx="29" cy="11" r="2.6"/></g>
+      <g stroke-linecap="round" stroke-linejoin="round" stroke-width="4.8" stroke="#7244f9">
+        <path d="m26 44-10 10 10 10m20-20 10 10-10 10m-6-27-9 34"/>
+        <path d="M69 42h26M69 54h15M69 66h22" stroke="#b29bfe"/>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(640 106)">
+    <ellipse cy="54" rx="65" ry="17" fill="#8557e5" opacity=".31" filter="url(#blur)"/>
+    <g transform="matrix(1 -.39 0 1 -55 -20)">
+      <rect x="6" y="4" width="112" height="87" rx="9" fill="url(#light)" stroke="#b9a6fb"/>
+      <rect width="112" height="87" rx="9" fill="url(#glass)" stroke="#a991ff"/>
+      <path d="M15 16h37" stroke="#8660ff" stroke-linecap="round" stroke-width="5"/>
+      <path d="M15 26h19" stroke="#d0c0ff" stroke-linecap="round" stroke-width="4"/>
+      <rect x="78" y="11" width="23" height="12" rx="6" fill="url(#tile)"/>
+      <circle cx="95" cy="17" r="4" fill="#fff"/>
+      <g fill="url(#tile)">
+        <rect x="13" y="54" width="13" height="21" rx="3" opacity=".54"/>
+        <rect x="31" y="43" width="13" height="32" rx="3" opacity=".73"/>
+        <rect x="49" y="50" width="13" height="25" rx="3" opacity=".54"/>
+        <rect x="67" y="36" width="13" height="39" rx="3"/>
+        <rect x="85" y="45" width="13" height="30" rx="3" opacity=".74"/>
+      </g>
+    </g>
+  </g>
+  <use href="#cube" transform="translate(279 59) scale(.55)"/>
+  <use href="#cube" transform="translate(521 140) scale(.77)"/>
+  <use href="#cube" transform="translate(73 157) scale(.36)"/>
+  <use href="#cube" transform="translate(746 48) scale(.42)"/>
+  <use href="#spark" transform="translate(302 130) scale(.7)"/>
+  <use href="#spark" transform="translate(492 44)"/>
+  <use href="#spark" transform="translate(510 32) scale(.45)"/>
+  <use href="#spark" transform="translate(89 41) scale(.65)"/>
+  <use href="#spark" transform="translate(709 151) scale(.62)"/>
+</svg>

@@ -1,6 +1,6 @@
 name: CI
 
-# Runs locally with act (README, "CI"); GitHub runs the same file once the repo has a remote.
+# docs/TESTING.md section 10 shows how to run the Linux jobs locally with act.
 on:
   push:
     branches: ["**"]

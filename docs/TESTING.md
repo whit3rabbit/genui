@@ -260,7 +260,7 @@ Do this as its own change. Steps:
 3. Replace `crates/genui-lang/tests/fixtures/prompt/expected-spec.json` and `expected-prompt.txt` with the files from `packages/swift-lang/Tests/SharedFixtureTests/Fixtures/`.
 4. Diff `packages/lang-core/src/parser/prompt.ts` between the old and new commit, and port any change to `crates/genui-lang/src/prompt.rs`.
 5. Update the full commit hash in `fixtures/NOTICE.md`, the short one in AGENTS.md section 2, and the license text in `NOTICE.md` if upstream's changed.
-6. Run everything: `cargo test --locked` (watch `cases, failed, partial` with `--nocapture`), the long random pass, and both bindings. New cases change the binding count of 49; update the README and the binding READMEs if it moves.
+6. Run everything: `cargo test --locked` (watch `cases, failed, partial` with `--nocapture`), the long random pass, and both bindings. Update the binding READMEs if the count of 49 cases changes.
 7. Note in the commit message which new cases needed code changes.
 
 ### The Intelligent UI fixtures
@@ -280,13 +280,27 @@ Other tests of this release: `tests/jsx.rs` (a JSX and an OpenUI Lang program mu
 | `typescript` | ubuntu-22.04 | clippy for wasm32 (`src/wasm.rs` compiles only there), Node 22, `npm test`, `tsc` 5.8.3 through `npx` |
 | `swift` | macos-15 | `./build-xcframework.sh && swift test` |
 
+**Documentation.** The separate [Pages workflow](../.github/workflows/pages.yml) builds the WebAssembly module and renders the Markdown with Pandoc on Ubuntu 24.04. It runs `node --test site/test.mjs` against the generated files. The tests check local links and search targets, render the quickstart and all 50 component examples, and verify state changes in the interactive cards. Pull requests affecting the docs or their inputs run the build and tests. Only `main` can deploy. See [Documentation site](#11-documentation-site) for the local commands and Pages setup.
+
 **MSRV pin.** `rust-version` is 1.82. The committed lock resolves `indexmap` 2.14, which needs 1.85, so the job pins 2.7.1 in its own checkout. It checks genui's code against 1.82, not the lock, and runs without `--locked`. Never commit that pin. AGENTS.md notes that 1.82 uses the old test-binary layout, so a layout bug shows only on stable.
 
-**`act`.** The three Linux jobs run locally; the command is in the README's CI section (Colima's Docker socket, `catthehacker/ubuntu:act-22.04`, `linux/arm64`, `/dev/null` for secrets, env, vars and inputs). Change `-j test` to `-j msrv` or `-j typescript`. The `swift` job cannot run under `act`; run its command on a Mac.
+### Run Linux jobs locally
 
-What a passing `act` run does not prove: x86_64 Linux (the documented runs used `linux/arm64`), GitHub's hosted images (act containers run as root with different tools), macOS or Windows in CI, caching, and anything in a real GitHub run. Per the README, GitHub's own runners have not run these jobs yet. `act` was not run while writing this document.
+Use Docker and [`act`](https://github.com/nektos/act). This example uses the Colima profile `act` on Apple Silicon.
 
-**Publish dry run.** `publish.yml` runs on `v*` tags: the `checks` job calls `ci.yml`, then `publish` checks that the tag names the version of both crates and that the tagged commit is on `main`, takes the `CARGO_REGISTRY_TOKEN` secret or else a token from `rust-lang/crates-io-auth-action` (OIDC), and publishes. With `--secret-file /dev/null` the secret is empty, so the OIDC path runs. The README says that under `act` the publish job stops at that auth step, because act has no OIDC token, so a run with a `push` event whose `ref` is `refs/tags/v0.3.0` cannot publish. The event file and command, built from the README's CI command (not run for this document):
+```bash
+export DOCKER_HOST="unix://$HOME/.colima/act/docker.sock"
+act workflow_dispatch -j test -W .github/workflows/ci.yml \
+  -P ubuntu-22.04=catthehacker/ubuntu:act-22.04 \
+  --container-architecture linux/arm64 --container-daemon-socket - --no-cache-server \
+  --secret-file /dev/null --env-file /dev/null --var-file /dev/null --input-file /dev/null
+```
+
+Repeat with `-j msrv` and `-j typescript`. The `swift` job needs macOS.
+
+### Publish dry run
+
+Run the tag workflow in an isolated `act` environment without release credentials. These commands simulate a tag push. The publish job should stop at the branch or authentication check.
 
 ```bash
 printf '{"ref":"refs/tags/v0.3.0"}\n' > "${TMPDIR:-/tmp}/genui-tag.json"
@@ -296,4 +310,43 @@ act push -e "${TMPDIR:-/tmp}/genui-tag.json" -W .github/workflows/publish.yml \
   --secret-file /dev/null --env-file /dev/null --var-file /dev/null --input-file /dev/null
 ```
 
-The tag must name the version in `Cargo.toml` (0.3.0 today) or the version check stops first. If the auth step ever gets a token under `act`, stop the run.
+The tag must name the version in `Cargo.toml` or the version check stops first. If the auth step ever gets a token under `act`, stop the run.
+
+## 11. Documentation site
+
+The [documentation site](https://whit3rabbit.github.io/genui/) builds from the Markdown in `docs/`, the guides and examples in [site/](../site/), and the TypeScript binding. To preview it locally, use Node 22.18 or later, Rust, Pandoc 3 and Python 3. On macOS, Homebrew provides Pandoc with `brew install pandoc`.
+
+```bash
+rustup target add wasm32-unknown-unknown
+sh bindings/typescript/build-wasm.sh
+node site/build.mjs
+node --test site/test.mjs
+python3 -m http.server 8000 --bind 127.0.0.1 --directory target/pages
+```
+
+Open `http://127.0.0.1:8000/`. Rerun the Node build after edits. Rebuild WebAssembly after a Rust change.
+
+In **Settings > Pages > Build and deployment**, select **GitHub Actions** as the source. [Documentation](../.github/workflows/pages.yml) builds and tests changes on relevant pull requests. On a push to `main` or a manual run from `main`, it uploads `target/pages` and deploys it to the `github-pages` environment. If you enable Pages after merging, run **Actions > Documentation > Run workflow** on `main`.
+
+## 12. Publishing
+
+`genui-lang` and `genui-ffi` go to crates.io together, with the same version (`[workspace.package]` and the `genui-lang` entry in `[workspace.dependencies]`). `.github/workflows/publish.yml` runs on a `v*` tag:
+1. The CI checks.
+2. A check that the tag names that version, and that the tagged commit is on `main`.
+3. `cargo publish` for each crate. Auth is the `CARGO_REGISTRY_TOKEN` secret when it is set, otherwise [trusted publishing](https://crates.io/docs/trusted-publishing).
+
+A version already on crates.io is skipped, so a failed run can be re-run.
+
+crates.io sets up trusted publishing only for a crate that exists, so the first release uses the stored token:
+
+1. In the GitHub repository, create the `release` environment with a required reviewer and a deployment rule for `v*` tags. Store `CARGO_REGISTRY_TOKEN` (an API token with the `publish-new` and `publish-update` scopes) as a secret of that environment, not of the repository.
+2. Tag and push (below). The workflow publishes with the token.
+3. On each crate's crates.io settings page, add a trusted publisher: owner `whit3rabbit`, repository `genui`, workflow `publish.yml`, environment `release`.
+4. Delete the secret and revoke the token. Later releases use trusted publishing.
+
+After that, a release is:
+1. Bump `version` in both places in `Cargo.toml`.
+2. Commit.
+3. Push `main`, then `git tag v<version>` and push the tag.
+
+The Swift and TypeScript packages are not published by this workflow.

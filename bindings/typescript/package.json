@@ -9,9 +9,10 @@
     ".": "./src/index.ts",
     "./types": "./src/types.ts",
     "./copilotkit": "./src/copilotkit.ts",
+    "./intelligent-ui.json": "./intelligent-ui.json",
     "./genui_ffi.wasm": "./genui_ffi.wasm"
   },
-  "files": ["src", "genui_ffi.wasm"],
+  "files": ["src", "genui_ffi.wasm", "intelligent-ui.json", "intelligent-ui.NOTICE.md"],
   "engines": { "node": ">=22.18" },
   "scripts": {
     "build:wasm": "sh build-wasm.sh",
