@@ -41,11 +41,12 @@ sh build-wasm.sh          # or: npm run build:wasm
 | --- | --- |
 | `genui` | `./src/index.ts` (the wrapper; re-exports everything in `types.ts`) |
 | `genui/types` | `./src/types.ts` (types and guards only, no wasm) |
+| `genui/copilotkit` | `./src/copilotkit.ts` (genui as a CopilotKit tool, [COPILOTKIT.md](COPILOTKIT.md)) |
 | `genui/genui_ffi.wasm` | `./genui_ffi.wasm` |
 
 What that means for a consumer:
 - **Node** 22.18 or later runs the `.ts` files directly (type stripping, `engines` in `package.json`). Node refuses to strip types under `node_modules`, so a copy inside `node_modules` will not load. A symlink (what `npm install <path>` and workspaces create) works, because Node resolves it to the real path. Checked with a symlink on Node 22.22.
-- **Bundlers** (Vite, esbuild, webpack with a TS loader) compile the `.ts` like your own code.
+- **Bundlers** (Vite, esbuild, webpack with a TS loader) compile the `.ts` like your own code. Next.js with Turbopack is the exception to the symlink advice above: it needs a copied `file:` install ([COPILOTKIT.md](COPILOTKIT.md) section 2).
 - **`tsc`** type-checks the package's `.ts` files with your settings. It needs `allowImportingTsExtensions` (the sources import `./types.ts`; without it you get TS5097), and `Symbol.dispose` in your `lib` (`esnext.disposable`, or `@types/node` that declares it; without it you get TS2550). It also needs `dom` in your `lib` for `WebAssembly` and `BufferSource`, even in a Node project with `@types/node` 22 (without it, TS2503 and TS2304). Both `moduleResolution: "nodenext"` and `"bundler"` pass. `src/` uses only erasable syntax, so `erasableSyntaxOnly` consumers are fine.
 
 ## 3. Loading

@@ -1,0 +1,615 @@
+diff --git a/apps/agent/src/visualization_router.py b/apps/agent/src/visualization_router.py
+index 928556b..133b6b5 100644
+--- a/apps/agent/src/visualization_router.py
++++ b/apps/agent/src/visualization_router.py
+@@ -25,6 +25,7 @@ VISUALIZATIONS = {
+     "interactive_diagram": "Explain a mechanism or model by changing meaningful variables or controls.",
+     "animated_route": "Trip itineraries or journeys: sequentially pin numbered stops onto a real map with numbered stops and linked destination cards.",
+     "map": "Explore real geographic locations with a live tiled map, selectable markers, pan and zoom.",
++    "form": "Collect a few typed values, or offer choices as buttons, for the assistant to act on next; no custom drawing.",
+     "calculator": "Compute outputs from user-adjustable inputs with formulas and units.",
+ }
+ RENDER_TOOLS = {
+@@ -32,6 +33,7 @@ RENDER_TOOLS = {
+     "send_a2ui_json_to_client",
+     "generate_a2ui",
+     "generateSandboxedUi",
++    "renderGenui",
+     "barChart",
+     "pieChart",
+     "generate_form",
+@@ -64,7 +66,7 @@ def decision_from_response(raw: dict) -> dict:
+         raise ValueError(
+             "Jev returned an invalid visualization decision. Please retry."
+         ) from exc
+-    renderer = {"text": "text", "table": "a2ui"}.get(
++    renderer = {"text": "text", "table": "a2ui", "form": "genui"}.get(
+         answer.choice, "open_generative_ui"
+     )
+     return {
+@@ -186,6 +188,7 @@ def routed_request(request):
+     allowed = {
+         "a2ui": {"render_a2ui", "send_a2ui_json_to_client", "generate_a2ui"},
+         "open_generative_ui": {"generateSandboxedUi"},
++        "genui": {"renderGenui"},
+         "text": set(),
+     }[renderer]
+     tools = [
+@@ -199,6 +202,8 @@ def routed_request(request):
+         note += '\nUse the A2UI Table component from catalog copilotkit://open-generative-ui-tables. Its title, columns (string array), rows (array of string arrays, same width as columns), and source (honest data provenance) are required. When render_a2ui is available, call it with surfaceId (a unique string), catalogId="copilotkit://open-generative-ui-tables", and components as a flat array containing {"id":"root","component":"Table","title":...,"columns":[...],"rows":[[...]],"source":...}. The Table is the root for this custom catalog. Pass these structured arguments directly, not serialized operations or a2ui_json. If another A2UI tool is available instead, follow its advertised argument schema and use this same catalog and Table component. No HTML or scripts.'
+     elif renderer == "open_generative_ui":
+         note += "\nUse generateSandboxedUi. Choose an appropriate simple library or SVG for this visualization; label axes, units and assumptions."
++    elif renderer == "genui":
++        note += "\nUse renderGenui with a complete openui-lang program, following its guide in the app context. No HTML or scripts."
+     if decision["visualization"] in {"map", "animated_route"}:
+         note += "\nFor US geographic maps, use Leaflet 1.9.4 with live tiles from https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}. Read the advanced-visualization map guidance. Never substitute an SVG schematic for a requested live map. Include visible USGS attribution and tile-load error feedback. The configured provider covers the US; explain coverage limits for other regions."
+     if decision["visualization"] == "animated_route":
+diff --git a/apps/agent/tests/test_visualization_router.py b/apps/agent/tests/test_visualization_router.py
+index af1a5d0..1085fe0 100644
+--- a/apps/agent/tests/test_visualization_router.py
++++ b/apps/agent/tests/test_visualization_router.py
+@@ -68,6 +68,7 @@ def test_continuation_reuses_decision_but_new_human_reroutes():
+         ("line_chart", "generateSandboxedUi"),
+         ("map", "generateSandboxedUi"),
+         ("animated_route", "generateSandboxedUi"),
++        ("form", "renderGenui"),
+         ("text", None),
+     ],
+ )
+@@ -79,6 +80,7 @@ def test_route_filters_renderers_preserving_data_tools(choice, allowed):
+             "send_a2ui_json_to_client",
+             "generate_a2ui",
+             "generateSandboxedUi",
++            "renderGenui",
+             "barChart",
+             "pieChart",
+             "query_data",
+@@ -100,6 +102,8 @@ def test_route_filters_renderers_preserving_data_tools(choice, allowed):
+     )
+     # @copilotkit/runtime's locked A2UI middleware injects render_a2ui.
+     assert ("render_a2ui" in names) == (choice == "table")
++    assert ("renderGenui" in names) == (choice == "form")
++    assert ("openui-lang" in result.system_message.content) == (choice == "form")
+     assert "barChart" not in names and "pieChart" not in names
+     if choice == "map":
+         assert "basemap.nationalmap.gov" in result.system_message.content
+diff --git a/apps/app/next.config.ts b/apps/app/next.config.ts
+index 7795e5d..a1feb5e 100644
+--- a/apps/app/next.config.ts
++++ b/apps/app/next.config.ts
+@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
+ 
+ const nextConfig: NextConfig = {
+   output: "standalone",
++  transpilePackages: ["genui"],
+   serverExternalPackages: ["@copilotkit/runtime"],
+ };
+ 
+diff --git a/apps/app/package.json b/apps/app/package.json
+index 04449ce..1b30c14 100644
+--- a/apps/app/package.json
++++ b/apps/app/package.json
+@@ -19,6 +19,7 @@
+     "@copilotkitnext/shared": "1.54.1-next.6",
+     "@jetbrains/websandbox": "1.2.1",
+     "@repo/design-system": "workspace:*",
++    "genui": "file:../../../genui/bindings/typescript",
+     "next": "16.4.5",
+     "posthog-js": "^1.438.8",
+     "qrcode.react": "^4.2.0",
+@@ -29,6 +30,7 @@
+     "recharts": "^3.7.0"
+   },
+   "devDependencies": {
++    "@ag-ui/client": "0.0.52",
+     "@eslint/eslintrc": "^3",
+     "@tailwindcss/postcss": "^4",
+     "@testing-library/jest-dom": "^6.9.1",
+@@ -40,6 +42,7 @@
+     "eslint": "^9",
+     "eslint-config-next": "16.4.5",
+     "jsdom": "^29.1.1",
++    "rxjs": "7.8.1",
+     "tailwindcss": "^4",
+     "typescript": "^5",
+     "vitest": "^4.1.8",
+diff --git a/apps/app/src/app/page.tsx b/apps/app/src/app/page.tsx
+index 3d82645..bf33ffd 100644
+--- a/apps/app/src/app/page.tsx
++++ b/apps/app/src/app/page.tsx
+@@ -12,10 +12,12 @@ import {
+   useAgent,
+   useCopilotKit,
+ } from "@copilotkit/react-core/v2";
++import { useGenuiTool } from "@/components/generative-ui/genui";
+ import { useExampleSuggestions, useGenerativeUIExamples } from "@/hooks";
+ 
+ export default function HomePage() {
+   useGenerativeUIExamples();
++  useGenuiTool();
+   useExampleSuggestions();
+   const { agent } = useAgent();
+   const { newChat, hasKeys, keysOpen, setKeysOpen } = useProviderKeys();
+diff --git a/apps/app/src/components/generative-ui/genui/__tests__/genui-tool.test.tsx b/apps/app/src/components/generative-ui/genui/__tests__/genui-tool.test.tsx
+new file mode 100644
+index 0000000..c4eb3ea
+--- /dev/null
++++ b/apps/app/src/components/generative-ui/genui/__tests__/genui-tool.test.tsx
+@@ -0,0 +1,156 @@
++// The whole path through the real CopilotKit provider and chat: a stub agent streams the tool
++// call the way AG-UI does, and nothing of CopilotKit is mocked.
++import { readFileSync } from "node:fs";
++import { createRequire } from "node:module";
++import { StrictMode } from "react";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
++import { AbstractAgent, EventType, type BaseEvent, type RunAgentInput } from "@ag-ui/client";
++import { Observable, Subject } from "rxjs";
++import { CopilotChat, CopilotChatConfigurationProvider, CopilotKitProvider } from "@copilotkit/react-core/v2";
++import { OpenGenUIPromptBridge } from "@/lib/sandbox/prompt-bridge";
++import { useGenuiTool } from "../index";
++
++const wasm = readFileSync(createRequire(import.meta.url).resolve("genui/genui_ffi.wasm"));
++
++const agents: StubAgent[] = [];
++/** One shared script over every clone the chat makes of the agent. */
++const runs: { input: RunAgentInput; events: Subject<BaseEvent> }[] = [];
++class StubAgent extends AbstractAgent {
++  run(input: RunAgentInput): Observable<BaseEvent> {
++    const events = new Subject<BaseEvent>();
++    runs.push({ input, events });
++    return events;
++  }
++  clone() {
++    const c = super.clone() as StubAgent;
++    agents.push(c);
++    return c;
++  }
++}
++
++function Page() {
++  useGenuiTool();
++  return <CopilotChat />;
++}
++
++beforeEach(() => {
++  runs.length = 0;
++  vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array(wasm))));
++  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
++  Element.prototype.scrollTo ??= () => {};
++  window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
++});
++afterEach(() => {
++  cleanup();
++  vi.unstubAllGlobals();
++});
++
++const emit = (n: number, ...events: object[]) =>
++  act(async () => {
++    for (const e of events) runs[n].events.next(e as BaseEvent);
++    await new Promise((r) => setTimeout(r, 60));
++  });
++const start = (n: number) =>
++  emit(n, { type: EventType.RUN_STARTED, threadId: runs[n].input.threadId, runId: runs[n].input.runId });
++const finish = (n: number) =>
++  act(async () => {
++    runs[n].events.next({ type: EventType.RUN_FINISHED, threadId: runs[n].input.threadId, runId: runs[n].input.runId } as BaseEvent);
++    runs[n].events.complete();
++    await new Promise((r) => setTimeout(r, 60));
++  });
++
++async function send(text: string) {
++  const box = await screen.findByRole("textbox");
++  fireEvent.change(box, { target: { value: text } });
++  fireEvent.keyDown(box, { key: "Enter" });
++}
++
++const PROGRAM =
++  'root = Stack([Text("Trip \u{1f30d} \\"planner\\"", "heading"), Form("trip", [Input("city", "City"), ' +
++  'Button("Plan", @ToAssistant("Plan my trip"))])])';
++
++it.each([false, true])("streams, repairs and answers clicks (StrictMode %s)", async (strict) => {
++  const agent = new StubAgent({ agentId: "default" });
++  const tree = (
++    <CopilotKitProvider agents__unsafe_dev_only={{ default: agent }}>
++      <CopilotChatConfigurationProvider>
++        <OpenGenUIPromptBridge />
++        <Page />
++      </CopilotChatConfigurationProvider>
++    </CopilotKitProvider>
++  );
++  render(strict ? <StrictMode>{tree}</StrictMode> : tree);
++  await act(() => new Promise((r) => setTimeout(r, 100)));
++
++  await send("plan a trip");
++  await waitFor(() => expect(runs).toHaveLength(1));
++  const { input } = runs[0];
++  expect(input.tools.map((t) => t.name)).toContain("renderGenui");
++  expect(input.tools.find((t) => t.name === "renderGenui")!.parameters.properties).toHaveProperty("program");
++  const context = input.context.filter((c) => c.description.includes("renderGenui"));
++  expect(context).toHaveLength(1);
++  expect(context[0].value).toContain("Input(name: string");
++
++  // Half of the arguments: the heading is on screen and nothing is clickable yet.
++  await start(0);
++  const args = JSON.stringify({ program: PROGRAM });
++  const cut = args.indexOf("City");
++  await emit(0, { type: EventType.TOOL_CALL_START, toolCallId: "t1", toolCallName: "renderGenui", parentMessageId: "m1" });
++  for (let i = 0; i < cut; i += 7)
++    runs[0].events.next({ type: EventType.TOOL_CALL_ARGS, toolCallId: "t1", delta: args.slice(i, Math.min(i + 7, cut)) } as BaseEvent);
++  await act(() => new Promise((r) => setTimeout(r, 150)));
++  expect(screen.getByRole("heading", { name: 'Trip \u{1f30d} "planner"' })).toBeTruthy();
++  expect(screen.getByTestId("genui-reply").getAttribute("aria-busy")).toBe("true");
++  expect(screen.queryByRole("button", { name: "Plan" })).toBeNull();
++
++  await emit(0, { type: EventType.TOOL_CALL_ARGS, toolCallId: "t1", delta: args.slice(cut) }, { type: EventType.TOOL_CALL_END, toolCallId: "t1" });
++  await finish(0);
++
++  // The handler's answer reaches the model in the follow-up run.
++  await waitFor(() => expect(runs).toHaveLength(2));
++  expect(runs[1].input.messages.find((m) => m.role === "tool")!.content).toBe("UI generated");
++  await start(1);
++  // The form works while the follow-up runs, and the busy agent's refusal is shown.
++  fireEvent.change(screen.getByLabelText("City"), { target: { value: "Oslo" } });
++  fireEvent.click(screen.getByRole("button", { name: "Plan" }));
++  expect((await screen.findByRole("alert")).textContent).toContain("busy");
++  await finish(1);
++
++  // Typed text survives the re-renders of the run, and the click starts a new one.
++  expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Oslo");
++  fireEvent.click(screen.getByRole("button", { name: "Plan" }));
++  await waitFor(() => expect(runs).toHaveLength(3));
++  expect(screen.queryByRole("alert")).toBeNull();
++  expect(runs[2].input.messages.at(-1)).toMatchObject({
++    role: "user",
++    content: 'Plan my trip\n\nValues: {"trip":{"city":"Oslo"}}',
++  });
++  await start(2);
++  await finish(2);
++});
++
++it("sends a broken program's errors back to the model", async () => {
++  render(
++    <CopilotKitProvider agents__unsafe_dev_only={{ default: new StubAgent({ agentId: "default" }) }}>
++      <Page />
++    </CopilotKitProvider>,
++  );
++  await act(() => new Promise((r) => setTimeout(r, 100)));
++  await send("go");
++  await waitFor(() => expect(runs).toHaveLength(1));
++  await start(0);
++  await emit(
++    0,
++    { type: EventType.TOOL_CALL_START, toolCallId: "t1", toolCallName: "renderGenui", parentMessageId: "m1" },
++    { type: EventType.TOOL_CALL_ARGS, toolCallId: "t1", delta: JSON.stringify({ program: 'root = Stack([Chart("x"), Text("kept")])' }) },
++    { type: EventType.TOOL_CALL_END, toolCallId: "t1" },
++  );
++  await finish(0);
++  await waitFor(() => expect(runs).toHaveLength(2));
++  const answer = JSON.parse(runs[1].input.messages.find((m) => m.role === "tool")!.content as string);
++  expect(answer.errors[0].code).toBe("unknown-component");
++  expect(screen.getByText("kept")).toBeTruthy();
++  await start(1);
++  await finish(1);
++});
+diff --git a/apps/app/src/components/generative-ui/genui/index.tsx b/apps/app/src/components/generative-ui/genui/index.tsx
+new file mode 100644
+index 0000000..89027cc
+--- /dev/null
++++ b/apps/app/src/components/generative-ui/genui/index.tsx
+@@ -0,0 +1,224 @@
++"use client";
++
++import { useEffect, useState, useSyncExternalStore } from "react";
++import { useAgentContext, useFrontendTool } from "@copilotkit/react-core/v2";
++import { isBinding, isComponent, loadGenui, type Json, type Library, type LibrarySpec } from "genui";
++import {
++  GENUI_TOOL_NAME,
++  GenuiReply,
++  agentContext,
++  checkProgram,
++  type GenuiHost,
++  type GenuiSnapshot,
++} from "genui/copilotkit";
++import { z } from "zod";
++import { openLinkFunction, sendPromptFunction } from "@/lib/sandbox/sandbox-functions";
++import spec from "./library.json";
++
++const host: GenuiHost = {
++  sendPrompt: (text) => sendPromptFunction.handler({ text }),
++  openLink: (url) => openLinkFunction.handler({ url }),
++  // Queries run without a click: list only tools that read.
++  queries: {},
++  mutations: {},
++};
++
++// One module for the page, compiled on first use. A failed load is tried again next time.
++let loading: Promise<Library> | null = null;
++function loadLibrary(): Promise<Library> {
++  loading ??= fetch("/genui_ffi.wasm")
++    .then((r) => {
++      if (!r.ok) throw new Error(`genui_ffi.wasm: HTTP ${r.status}`);
++      return r.arrayBuffer();
++    })
++    .then(loadGenui)
++    .then((genui) => genui.library(spec as LibrarySpec))
++    .catch((e: unknown) => {
++      loading = null;
++      throw e;
++    });
++  return loading;
++}
++
++function useLibrary(): Library | null {
++  const [lib, setLib] = useState<Library | null>(null);
++  useEffect(() => {
++    let live = true;
++    loadLibrary().then(
++      (l) => live && setLib(l),
++      (e: unknown) => console.error("genui failed to load:", e),
++    );
++    return () => {
++      live = false;
++    };
++  }, []);
++  return lib;
++}
++
++const parameters = z.object({
++  program: z.string().describe("A complete openui-lang program. Only code, no markdown fence."),
++});
++
++/** Call once, inside the CopilotKit provider. */
++export function useGenuiTool(): void {
++  const lib = useLibrary();
++  useAgentContext(
++    lib ? agentContext(lib, { bindings: true }) : { description: GENUI_TOOL_NAME, value: "Loading" },
++  );
++  useFrontendTool(
++    {
++      name: GENUI_TOOL_NAME,
++      description:
++        "Show an interactive UI: forms, inputs, buttons, metrics. `program` is openui-lang code; " +
++        "its rules and components are in the context.",
++      parameters,
++      available: lib !== null,
++      // The answer goes back to the model, so it can repair a program with errors.
++      handler: async ({ program }) => checkProgram(await loadLibrary(), program),
++      // A module-level component: a new function here would remount every reply and drop its state.
++      render: GenuiToolView,
++    },
++    [lib],
++  );
++}
++
++function GenuiToolView({ args, status }: { args: { program?: string }; status: string }) {
++  const lib = useLibrary();
++  if (!lib) return null;
++  return <Reply lib={lib} program={args.program} complete={status !== "inProgress"} />;
++}
++
++const EMPTY: GenuiSnapshot = {
++  root: null,
++  state: {},
++  errors: [],
++  queries: {},
++  interactive: false,
++  error: null,
++};
++const noSubscription = () => () => {};
++const emptySnapshot = () => EMPTY;
++
++function Reply({ lib, program, complete }: { lib: Library; program?: string; complete: boolean }) {
++  const [reply, setReply] = useState<GenuiReply | null>(null);
++  useEffect(() => {
++    const created = new GenuiReply(lib, host);
++    // The reply owns wasm memory, so an effect has to create it: StrictMode frees the first one.
++    // eslint-disable-next-line react-hooks/set-state-in-effect
++    setReply(created);
++    return () => created.free();
++  }, [lib]);
++  useEffect(() => reply?.update(program, complete), [reply, program, complete]);
++  const snapshot = useSyncExternalStore(
++    reply?.subscribe ?? noSubscription,
++    reply?.getSnapshot ?? emptySnapshot,
++    emptySnapshot,
++  );
++  if (!reply) return null;
++  return (
++    <div data-testid="genui-reply" aria-busy={!snapshot.interactive}>
++      <Node node={snapshot.root} at="" form={null} reply={reply} snapshot={snapshot} />
++      {snapshot.error && <p role="alert">{snapshot.error}</p>}
++    </div>
++  );
++}
++
++interface NodeProps {
++  node: Json | undefined;
++  /** JSON pointer of `node` in the root: `dispatch` finds the action by it. */
++  at: string;
++  /** The nearest Form's name: genui files fields and events under it. */
++  form: string | null;
++  reply: GenuiReply;
++  snapshot: GenuiSnapshot;
++}
++
++const text = (v: Json | undefined): string =>
++  typeof v === "string" || typeof v === "number" ? String(v) : "";
++
++/** Draws one node. Props are model output: they go through React as text, never as HTML, and
++ * never as an href or src. */
++function Node({ node, at, form, reply, snapshot }: NodeProps) {
++  if (!isComponent(node ?? null)) return null;
++  const { type, props: p } = node as { type: string; props: { [prop: string]: Json } };
++  const children = (inForm: string | null) =>
++    Array.isArray(p.children) &&
++    p.children.map((child, i) => (
++      <Node
++        key={i}
++        node={child}
++        at={`${at}/props/children/${i}`}
++        form={inForm}
++        reply={reply}
++        snapshot={snapshot}
++      />
++    ));
++  switch (type) {
++    case "Stack":
++      return (
++        <div className={`flex gap-3 ${p.direction === "row" ? "flex-row flex-wrap" : "flex-col"}`}>
++          {children(form)}
++        </div>
++      );
++    case "Text":
++      return p.variant === "heading" ? (
++        <h3 className="text-lg font-semibold">{text(p.text)}</h3>
++      ) : (
++        <p>{text(p.text)}</p>
++      );
++    case "Metric":
++      return (
++        <dl>
++          <dt>{text(p.label)}</dt>
++          <dd>{text(p.value)}</dd>
++        </dl>
++      );
++    case "Form":
++      return (
++        <fieldset aria-label={text(p.name)} className="flex flex-col gap-3">
++          {children(text(p.name))}
++        </fieldset>
++      );
++    case "Input": {
++      const name = text(p.name);
++      const binding = isBinding(p.value ?? null) ? (p.value as { $binding: string }).$binding : null;
++      const onChange = (value: string) => {
++        if (binding) reply.setState(binding, value);
++        // Also inside a form, where an event carries the form's fields and not the $variables.
++        if (!binding || form !== null) reply.setField(form, name, value, type);
++      };
++      return (
++        <label className="flex flex-col gap-1">
++          {text(p.label)}
++          <input
++            name={name}
++            className="rounded-md border px-3 py-2"
++            disabled={!snapshot.interactive}
++            {...(binding
++              ? { value: text(snapshot.state[binding]) }
++              : { defaultValue: text(p.value) })}
++            onChange={(e) => onChange(e.target.value)}
++          />
++        </label>
++      );
++    }
++    case "Button":
++      return (
++        <button
++          type="button"
++          className="self-start rounded-md border px-3 py-2 disabled:opacity-50"
++          disabled={!snapshot.interactive}
++          onClick={() =>
++            reply.dispatch(p.action === undefined ? null : `${at}/props/action`, {
++              form: form ?? undefined,
++              label: text(p.label),
++            })
++          }
++        >
++          {text(p.label)}
++        </button>
++      );
++    default:
++      return null;
++  }
++}
+diff --git a/apps/app/src/components/generative-ui/genui/library.json b/apps/app/src/components/generative-ui/genui/library.json
+new file mode 100644
+index 0000000..875557c
+--- /dev/null
++++ b/apps/app/src/components/generative-ui/genui/library.json
+@@ -0,0 +1,73 @@
++{
++  "root": "Stack",
++  "components": {
++    "Stack": { "signature": "Stack(children: any[], direction?: \"row\" | \"column\")", "description": "Lays out children" },
++    "Text": { "signature": "Text(text: string, variant?: \"body\" | \"heading\")", "description": "A run of text" },
++    "Metric": { "signature": "Metric(label: string, value: number | string)", "description": "A labeled value" },
++    "Form": { "signature": "Form(name: string, children: any[])", "description": "Groups its inputs: a button inside sends them" },
++    "Input": { "signature": "Input(name: string, label: string, value?: $binding<string>)", "description": "A text field" },
++    "Button": { "signature": "Button(label: string, action?: ActionExpression)", "description": "A button" }
++  },
++  "schema": {
++    "properties": {
++      "Stack": { "$ref": "#/$defs/Stack" },
++      "Text": { "$ref": "#/$defs/Text" },
++      "Metric": { "$ref": "#/$defs/Metric" },
++      "Form": { "$ref": "#/$defs/Form" },
++      "Input": { "$ref": "#/$defs/Input" },
++      "Button": { "$ref": "#/$defs/Button" }
++    },
++    "$defs": {
++      "Any": {
++        "anyOf": [
++          { "$ref": "#/$defs/Stack" }, { "$ref": "#/$defs/Text" }, { "$ref": "#/$defs/Metric" },
++          { "$ref": "#/$defs/Form" }, { "$ref": "#/$defs/Input" }, { "$ref": "#/$defs/Button" }
++        ]
++      },
++      "Stack": {
++        "properties": {
++          "children": { "type": "array", "items": { "$ref": "#/$defs/Any" } },
++          "direction": { "type": "string", "enum": ["row", "column"] }
++        },
++        "required": ["children"]
++      },
++      "Text": {
++        "properties": {
++          "text": { "type": "string" },
++          "variant": { "type": "string", "enum": ["body", "heading"] }
++        },
++        "required": ["text"]
++      },
++      "Metric": {
++        "properties": {
++          "label": { "type": "string" },
++          "value": { "anyOf": [{ "type": "number" }, { "type": "string" }] }
++        },
++        "required": ["label", "value"]
++      },
++      "Form": {
++        "properties": {
++          "name": { "type": "string" },
++          "children": { "type": "array", "items": { "$ref": "#/$defs/Any" } }
++        },
++        "required": ["name", "children"]
++      },
++      "Input": {
++        "properties": {
++          "name": { "type": "string" },
++          "label": { "type": "string" },
++          "value": { "type": "string" }
++        },
++        "required": ["name", "label"]
++      },
++      "Button": {
++        "properties": {
++          "label": { "type": "string" },
++          "action": { "$ref": "#/$defs/ActionExpression" }
++        },
++        "required": ["label"]
++      },
++      "ActionExpression": { "type": "object" }
++    }
++  }
++}
+diff --git a/apps/app/tsconfig.json b/apps/app/tsconfig.json
+index b575f7d..c84d5b2 100644
+--- a/apps/app/tsconfig.json
++++ b/apps/app/tsconfig.json
+@@ -10,6 +10,7 @@
+     "skipLibCheck": true,
+     "strict": true,
+     "noEmit": true,
++    "allowImportingTsExtensions": true,
+     "esModuleInterop": true,
+     "module": "esnext",
+     "moduleResolution": "bundler",

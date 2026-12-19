@@ -20,7 +20,7 @@ Times were measured on 2026-12-06 on an Apple M4 Max (14 cores), macOS, cargo an
 | `tests/c_smoke.rs` (1) | The header compiles as C11 with `-Werror`, links against the static library, and drives a reply | `cargo test --locked -p genui-ffi --test c_smoke` | 0.3 s warm | A C compiler (`cc` or `$CC`) |
 | Doc test (1, `genui-lang/src/lib.rs`) | The crate-level example compiles and runs | `cargo test --locked -p genui-lang --doc` | 0.2 s | Rust |
 | Whole workspace | All of the above except the long random pass | `cargo test --locked` | 3.1 s warm, 8.4 s cold; 59 tests | C compiler |
-| TypeScript (11) | The wasm module imports nothing, 46 conformance cases, prompt, streaming, errors, no leaks, 8-aligned buffers | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
+| TypeScript (31) | The wasm module imports nothing, 46 conformance cases, prompt, streaming, errors, no leaks, 8-aligned buffers; the CopilotKit adapter (17) | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
 | TypeScript types | `tsc` over `src/` and `test/` | `cd bindings/typescript && npm run typecheck` (CI: `npx --yes --package typescript@5.8.3 tsc -p .`) | 1.0 s | `tsc` (5.8.3 here) |
 | Kotlin (12) | The same 46 conformance cases, prompt, streaming, the runtime, errors, the JSON reader, through JNI | `cd bindings/kotlin && gradle test`; on a device or emulator `./android-test.sh` | 1 to 2 s warm | JDK 17, Gradle 9; for Android the NDK, `adb` and the Android Rust targets ([KOTLIN.md](KOTLIN.md)) |
 | Swift (8) | The same 46 conformance cases, prompt, streaming, errors through the xcframework | `cd bindings/swift && ./build-xcframework.sh && swift test` | `swift test` 2 to 3 s; the xcframework script 1.7 s warm, its two release builds 9.4 s cold | macOS, Xcode 16 or later, `aarch64-apple-darwin` and `x86_64-apple-darwin` targets |
@@ -196,6 +196,14 @@ Without a C compiler the test fails; it never skips.
 - **Leak test** ("memory stays flat across many calls"): a separate instance runs 50 warm-up rounds of every call (error paths included), records `memory.buffer.byteLength`, runs 2,000 more and requires the same length. A missed `genui_dealloc` or `genui_string_free` grows memory. Memory grows in 64 KiB pages and the allocator reuses free space, so a leak of a few bytes per round might not cross a page in 2,000 rounds; a leaked string or handle per call does.
 - Level 2: every `interactions.json` case (12) replays as in section 2, and a changed state value, tool call, event or `formName` fails.
 - `genui_alloc` returns 8-aligned buffers for sizes 0 to 100. This passed with the old alignment of 1 too (the allocator aligns anyway), so it guards the contract, not a reproduced bug.
+
+`test/copilotkit.test.ts` (17 tests) covers `src/copilotkit.ts` with a fake host, without React or CopilotKit:
+
+- Every character prefix of a program, split inside an escape and inside an emoji, ends in the batch render; text that shrinks or goes missing keeps a valid frame; frames are throttled by cost and the final one is never skipped.
+- A click sends state and form values; links open only over `https:`; queries and mutations reach only their own allowlist; host failures land in the snapshot.
+- `free` with a frame or a tool call pending, and memory flat over many replies.
+
+The React recipe in [COPILOTKIT.md](COPILOTKIT.md) is **not** in CI: it needs React and CopilotKit. It ran in a clone of OpenIntelligentUI on 2026-12-18. Re-run it there after changing `copilotkit.ts` or the recipe, which is also in `docs/patches/openintelligentui.patch`: keep the two equal.
 
 `build-wasm.sh` copies from `target/wasm32-unknown-unknown/wasm/` under the repo root, so it does not follow `CARGO_TARGET_DIR`.
 

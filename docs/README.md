@@ -12,6 +12,7 @@
 | [GO.md](GO.md) | Go hosts | The cgo package, building and linking the static library, threads and the thread-local error |
 | [KOTLIN.md](KOTLIN.md) | Android and JVM hosts | The Kotlin library, the JNI shim, Android ABIs, running the tests on ART |
 | [TYPESCRIPT.md](TYPESCRIPT.md) | JavaScript hosts | The TypeScript wrapper in Node, browsers, workers and bundlers; Content Security Policy |
+| [COPILOTKIT.md](COPILOTKIT.md) | CopilotKit apps | genui as a CopilotKit frontend tool: a tested React recipe, the OpenIntelligentUI patch, safety and limits |
 | [WASM.md](WASM.md) | Any WebAssembly host | Building the module, its exports, the memory protocol, traps, driving it without the wrapper |
 | [TESTING.md](TESTING.md) | Contributors | Every test suite, the conformance harness, random tests, CI and `act`, re-vendoring the fixtures |
 

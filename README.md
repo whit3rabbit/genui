@@ -224,7 +224,7 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | [`crates/genui-lang`](crates/genui-lang) | Parser, validator, evaluator, edit-mode merge, system prompt generator |
 | [`crates/genui-ffi`](crates/genui-ffi) | C ABI over `genui-lang` ([`genui.h`](crates/genui-ffi/include/genui.h)), JSON in and out. Builds as a static library, an `rlib`, and a WebAssembly module |
 | [`bindings/swift`](bindings/swift) | Swift package over the C ABI (`GenuiFFI.xcframework`), macOS and iOS |
-| [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri |
+| [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri; a [CopilotKit](docs/COPILOTKIT.md) adapter |
 | [`bindings/python`](bindings/python) | Python over the C ABI with `ctypes` (standard library only), loading `genui-ffi` built as a shared library |
 | [`bindings/go`](bindings/go) | Go package over the C ABI with cgo, linking `libgenui_ffi.a`; standard library only |
 | [`bindings/kotlin`](bindings/kotlin) | Kotlin over the C ABI through JNI ([`crates/genui-jni`](crates/genui-jni)), Android and the JVM |

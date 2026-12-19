@@ -22,7 +22,7 @@ genui is OpenUI Lang 1.0 in Rust, with a C ABI and bindings for Swift, TypeScrip
 | `crates/genui-ffi/src/lib.rs` | The C ABI. Every entry point runs inside `guard` (`catch_unwind`, thread-local last error) |
 | `crates/genui-ffi/src/wasm.rs` | `genui_alloc` and `genui_dealloc`, wasm builds only. Kept out of `lib.rs` because `tests/abi.rs` matches `lib.rs` exports against the header |
 | `crates/genui-ffi/include/genui.h` | Hand-written header and contract. `tests/abi.rs` checks that exports equal declarations, and the version and codes; `tests/c_smoke.rs` compiles `tests/c/smoke.c` against it with `-Werror`; `tests/surface.rs` calls every entry point through the C symbols |
-| `bindings/typescript/` | `src/index.ts` (loader and wrapper), `src/types.ts` (JSON types), `build-wasm.sh`, `test/genui.test.ts` |
+| `bindings/typescript/` | `src/index.ts` (loader and wrapper), `src/types.ts` (JSON types), `src/copilotkit.ts` (CopilotKit adapter, no React import; the React part is in docs/COPILOTKIT.md and docs/patches/), `build-wasm.sh`, `test/{genui,copilotkit}.test.ts` |
 | `crates/genui-jni/src/lib.rs` | JNI entry points (`Java_io_github_whit3rabbit_genui_Native_*`) over the `genui_*` functions, a `cdylib`. Raw JNI through the function table by index, no `jni` crate |
 | `bindings/kotlin/` | `src/main/kotlin/io/github/whit3rabbit/genui/{Genui,Types,Json,Native}.kt`, `build-native.sh` (`host`, `android`), `android-test.sh` (JUnit on ART), `src/test/.../GenuiTest.kt` |
 | `bindings/swift/` | `Package.swift` (binary target `CGenui`), `build-xcframework.sh`, `Sources/Genui/{Genui,Types}.swift`, `Tests/GenuiTests` (Swift Testing) |
@@ -123,7 +123,7 @@ Ownership rules hold everywhere:
 
 ### Bindings
 
-- **Node 22 type stripping does not support `using`**, and does not strip under `node_modules`. Tests and examples use `try`/`finally` with `free()`; the `.ts` package exports work only from a symlinked install. A consumer's `tsc` needs `allowImportingTsExtensions` and `esnext.disposable`.
+- **Node 22 type stripping does not support `using`**, and does not strip under `node_modules`. Tests and examples use `try`/`finally` with `free()`; the `.ts` package exports work only from a symlinked install. Next.js (Turbopack) is the opposite: it needs a copied `file:` install (docs/COPILOTKIT.md). A consumer's `tsc` needs `allowImportingTsExtensions` and `esnext.disposable`.
 - **`build-wasm.sh` copies from `<repo>/target`** and ignores `CARGO_TARGET_DIR`.
 - **A SwiftPM path dependency's identity is the folder name**: consumers write `.product(name: "Genui", package: "swift")`.
 - **`build-xcframework.sh` deletes the xcframework before rebuilding.** A concurrent `swift build` of a dependent package then fails with "does not contain a binary artifact".
