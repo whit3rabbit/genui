@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, TypeVar, Union, cast
 
 from ._types import (
+    Diagnostic,
     Dispatch,
     HostEvent,
     Json,
@@ -36,6 +37,7 @@ from ._types import (
 
 __all__ = [
     "ABI_VERSION",
+    "Diagnostic",
     "Dispatch",
     "ErrorCode",
     "Genui",
@@ -53,7 +55,7 @@ __all__ = [
 ]
 
 # Must equal GENUI_ABI_VERSION in genui.h.
-ABI_VERSION = 1
+ABI_VERSION = 2
 
 # The environment variable naming the shared library, when no path is passed to Genui().
 LIB_ENV = "GENUI_LIB"
@@ -117,12 +119,14 @@ _SIGNATURES = [
     ("genui_library_free", None, [c_void_p]),
     ("genui_prompt", c_int, [c_void_p, c_char_p, _OUT]),
     ("genui_render", c_int, [c_void_p, c_char_p, c_bool, _OUT]),
+    ("genui_repair_prompt", c_int, [c_void_p, c_char_p, _OUT]),
     ("genui_stream_new", c_int, [c_void_p, _OUT]),
     ("genui_stream_free", None, [c_void_p]),
     ("genui_stream_push", c_int, [c_void_p, POINTER(c_uint8), c_size_t]),
     ("genui_stream_render", c_int, [c_void_p, _OUT]),
     ("genui_stream_finish", c_int, [c_void_p, _OUT]),
     ("genui_stream_set_state", c_int, [c_void_p, c_char_p, c_char_p]),
+    ("genui_stream_set_env", c_int, [c_void_p, c_char_p]),
     ("genui_stream_tool_calls", c_int, [c_void_p, _OUT]),
     ("genui_stream_tool_result", c_int, [c_void_p, c_uint64, c_char_p, c_char_p, _OUT]),
     ("genui_stream_dispatch", c_int, [c_void_p, c_char_p, c_char_p, c_char_p, _OUT]),
@@ -326,6 +330,19 @@ class Library(_Handle):
         opts = None if options is None else _spec_arg(options, "options")
         return self._with(lambda h: core.call_string(lambda out: core.lib.genui_prompt(h, opts, out)))
 
+    def repair_prompt(self, text: str) -> Optional[str]:
+        """The next user message for a model whose finished reply `text` has problems, or
+        None when there is nothing to repair. Apply the answer with `Genui.merge`; when the
+        message asks for the whole program, the answer replaces `text`."""
+        core = self._core
+        t = _cstr(text, "text")
+        return (
+            self._with(
+                lambda h: core.call_string(lambda out: core.lib.genui_repair_prompt(h, t, out))
+            )
+            or None
+        )
+
     def render(self, text: str, is_final: bool = True) -> RenderResult:
         """Renders a whole reply. `is_final` False: the reply is still streaming, so an
         unfinished last statement is not an error."""
@@ -402,6 +419,14 @@ class Stream(_Handle):
         core = self._core
         n, v = _cstr(name, "name"), _json_arg(value, "value")
         self._with(lambda h: core.check(core.lib.genui_stream_set_state(h, n, v)))
+
+    def set_env(self, env: Json) -> None:
+        """The clock, time zone and random seed the built-in functions (`@Today`,
+        `@FormatDate`, `@Random`, ...) need: `{"nowMs": n, "offsets": [[fromMs, minutes], ...],
+        "seed": n}`, each optional. Replaces the last one; the next render uses it."""
+        core = self._core
+        e = _json_arg(env, "env")
+        self._with(lambda h: core.check(core.lib.genui_stream_set_env(h, e)))
 
     def tool_calls(self) -> ToolCalls:
         """After `finish`: the queries due now, each returned once, and every query's fetch

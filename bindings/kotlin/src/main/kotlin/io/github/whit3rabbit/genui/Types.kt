@@ -33,7 +33,7 @@ public class GenuiException(
     override fun toString(): String = "GenuiException($code): $message"
 }
 
-/** An entry of `errors` (OpenUI Lang 1.0, section 8.3). Match on [code]; [message] and [hint] are for the model. */
+/** An entry of `errors` (OpenUI Lang 1.1, section 8.3). Match on [code]; [message] and [hint] are for the model. */
 public data class LangError(
     val source: String,
     val code: String,
@@ -44,6 +44,22 @@ public data class LangError(
     val hint: String?,
     /** `"warning"` for an error the page still renders through. */
     val severity: String?,
+)
+
+/** An entry of `diagnostics`: source text the parser dropped or cut without an error. */
+public data class Diagnostic(
+    /**
+     * `statement-dropped`, `trailing-tokens`, `skipped-character`, `lost-arguments`,
+     * `unsupported-syntax`, `unknown-prop` or `limit-exceeded`.
+     */
+    val code: String,
+    /** `"error"`: the page may show a wrong value. `"warning"`: it is as written. */
+    val severity: String,
+    val statementId: String?,
+    /** The source text concerned, at most 120 characters. */
+    val text: String,
+    val message: String,
+    val hint: String?,
 )
 
 /** One render of a reply. */
@@ -59,6 +75,8 @@ public data class RenderResult(
     val incomplete: Boolean,
     /** State values after this render, `"$name"` to value, in genui's order. */
     val state: Map<String, JsonValue>,
+    /** Text the parser dropped or cut. Check for severity `"error"` before trusting the page. */
+    val diagnostics: List<Diagnostic>,
 )
 
 /**
@@ -138,6 +156,15 @@ internal fun langError(v: JsonValue) = LangError(
     severity = v.optStr("severity"),
 )
 
+private fun diagnostic(v: JsonValue): Diagnostic = Diagnostic(
+    code = v.str("code"),
+    severity = v.str("severity"),
+    statementId = v.optStr("statementId"),
+    text = v.str("text"),
+    message = v.str("message"),
+    hint = v.optStr("hint"),
+)
+
 internal fun decodeRender(json: String): RenderResult {
     val v = JsonValue.parse(json)
     return RenderResult(
@@ -147,6 +174,7 @@ internal fun decodeRender(json: String): RenderResult {
         orphans = v.strings("orphans"),
         incomplete = v.bool("incomplete"),
         state = v.map("state"),
+        diagnostics = v.list("diagnostics").map(::diagnostic),
     )
 }
 

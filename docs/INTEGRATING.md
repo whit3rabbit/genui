@@ -120,7 +120,7 @@ Generate it once at startup from the spec and append it to your own system promp
 | `bindings` | `true` if you have controls | Teaches `$variables`, `@Set`, `@Reset` and the built-in functions |
 | `builtinActions` | The steps your app runs, such as `["ToAssistant", "Set", "Reset"]` | The prompt then never teaches a step you would ignore. Keep it equal to your dispatcher (section 9) |
 | `preamble` | Your own first paragraph | The default says the entire reply must be OpenUI Lang. Say when to draw a card and that it goes in one ` ```openui-lang ` fence |
-| `examples` | One or two programs for your library | Models copy them. Each must render with no errors (section 12) |
+| `examples` | One or two programs for your library | Models copy them. Each must render with no errors (section 12). To see whether they help, score your model with and without them ([PYTHON.md](PYTHON.md) section 7) |
 | `additionalRules` | Short rules of your own | For example "at most one fence per reply", or what `@ToAssistant` does in your app |
 
 All options are in API.md section 5 and [schema/prompt-options.schema.json](schema/prompt-options.schema.json).

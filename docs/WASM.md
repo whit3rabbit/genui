@@ -89,12 +89,14 @@ One memory, named `memory`, and 22 functions. The signatures below were read fro
 | `genui_library_free` | `(i32 lib) -> ()` | `void genui_library_free(GenuiLibrary *lib)` |
 | `genui_prompt` | `(i32 lib, i32 options, i32 out) -> i32 rc` | `int genui_prompt(const GenuiLibrary *, const char *options_json, char **out)` |
 | `genui_render` | `(i32 lib, i32 text, i32 is_final, i32 out) -> i32 rc` | `int genui_render(const GenuiLibrary *, const char *text, bool is_final, char **out)` |
+| `genui_repair_prompt` | `(i32 lib, i32 text, i32 out) -> i32 rc` | `int genui_repair_prompt(const GenuiLibrary *lib, const char *text, char **out)` |
 | `genui_stream_new` | `(i32 lib, i32 out) -> i32 rc` | `int genui_stream_new(const GenuiLibrary *, GenuiStream **out)` |
 | `genui_stream_free` | `(i32 s) -> ()` | `void genui_stream_free(GenuiStream *)` |
 | `genui_stream_push` | `(i32 s, i32 bytes, i32 len) -> i32 rc` | `int genui_stream_push(GenuiStream *, const uint8_t *bytes, size_t len)` |
 | `genui_stream_render` | `(i32 s, i32 out) -> i32 rc` | `int genui_stream_render(GenuiStream *, char **out)` |
 | `genui_stream_finish` | `(i32 s, i32 out) -> i32 rc` | `int genui_stream_finish(GenuiStream *, char **out)` |
 | `genui_stream_set_state` | `(i32 s, i32 name, i32 value) -> i32 rc` | `int genui_stream_set_state(GenuiStream *, const char *name, const char *value_json)` |
+| `genui_stream_set_env` | `(i32 s, i32 env) -> i32 rc` | `int genui_stream_set_env(GenuiStream *, const char *env_json)` |
 | `genui_merge` | `(i32 current, i32 patch, i32 out) -> i32 rc` | `int genui_merge(const char *current, const char *patch, char **out)` |
 | `genui_validate` | `(i32 value, i32 rules, i32 out) -> i32 rc` | `int genui_validate(const char *value_json, const char *rules_json, char **out)` |
 | `genui_stream_tool_calls` | `(i32 s, i32 out) -> i32 rc` | `int genui_stream_tool_calls(GenuiStream *, char **out)` |
@@ -117,7 +119,7 @@ A host cannot pass a JavaScript string or a Python `bytes` object to a wasm func
 
 ### Check the ABI first
 
-Call `genui_abi_version()` once after instantiating and refuse to continue unless it returns the value you were written against (currently `1`, `GENUI_ABI_VERSION` in the header).
+Call `genui_abi_version()` once after instantiating and refuse to continue unless it returns the value you were written against (currently `2`, `GENUI_ABI_VERSION` in the header).
 
 ### `genui_alloc` and `genui_dealloc`
 
@@ -195,7 +197,7 @@ JavaScript receives `i32` results as signed numbers. A pointer at or above 2 GiB
 - **No I/O.** With no imports, the module has no way to call anything outside itself: no files, network, clock, randomness or host functions. It can only compute on its own memory and return.
 - **Memory isolation.** The module can read and write only its own linear memory. Each instance has its own memory, so two instances share nothing. What it can see is what you copied in.
 - **The same limits as native.** The code is the same, so the same bounds apply: 512 KiB of source, 4,096 statements, nesting depth, 200,000 evaluation steps, 10,000 array items, 128 levels of evaluation (README, "Safety model"; constants listed in AGENTS.md invariant 2). A render of text over 512 KiB returns `0` with a `limit-exceeded` error entry in the result, not `GENUI_ERR_LIMIT`; `genui_stream_push` and `genui_merge` return `GENUI_ERR_LIMIT`.
-- **Actions are data.** As natively, `Query`, `Mutation` and actions come back in the JSON and are never run. Host callbacks for custom library functions do not exist over the C ABI, so such calls give `null` and a `runtime-error` entry.
+- **Actions are data.** As natively, `Query`, `Mutation` and actions come back in the JSON and are never run. The module runs the [built-in library functions](API.md#built-in-library-functions); there is no host callback for others, so those give `null` and a `runtime-error` entry.
 
 What a host should still limit:
 
@@ -239,7 +241,7 @@ const dec = new TextDecoder("utf-8", { fatal: true });
 const u8 = () => new Uint8Array(x.memory.buffer);
 const view = () => new DataView(x.memory.buffer);
 
-if (x.genui_abi_version() !== 1) throw new Error("unexpected ABI");
+if (x.genui_abi_version() !== 2) throw new Error("unexpected ABI");
 
 // Every buffer we allocate, with its length, so it can be freed with the same length.
 const temps = [];
@@ -339,8 +341,8 @@ try {
 Output:
 
 ```
-render: {"root":{"type":"Card","props":{"title":"Hello"}},"errors":[],"unresolved":[],"orphans":[],"incomplete":false,"state":{}}
-stream: {"root":{"type":"Card","props":{"title":"Café"}},"errors":[],"unresolved":[],"orphans":[],"incomplete":false,"state":{}}
+render: {"root":{"type":"Card","props":{"title":"Hello"}},"errors":[],"unresolved":[],"orphans":[],"incomplete":false,"state":{},"diagnostics":[]}
+stream: {"root":{"type":"Card","props":{"title":"Café"}},"errors":[],"unresolved":[],"orphans":[],"incomplete":false,"state":{},"diagnostics":[]}
 error: 3 missing `schema`
 ```
 

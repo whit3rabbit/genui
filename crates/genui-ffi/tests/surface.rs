@@ -188,6 +188,71 @@ fn a_push_after_finish_counts_only_the_new_reply() {
 }
 
 #[test]
+fn environment() {
+    unsafe {
+        let spec = c(
+            r#"{"root": "T", "schema": {"$defs": {"T": {"properties": {"v": {}}}}, "functions": {"Today": {"params": {"properties": {}}, "returns": {"type": "string"}}}}}"#,
+        );
+        let (mut lib, mut s, mut out) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        assert_eq!(genui_library_new(spec.as_ptr(), &mut lib), GENUI_OK);
+        assert_eq!(genui_stream_new(lib, &mut s), GENUI_OK);
+        let text = b"root = T(@Today())";
+        assert_eq!(genui_stream_push(s, text.as_ptr(), text.len()), GENUI_OK);
+        assert_eq!(genui_stream_finish(s, &mut out), GENUI_OK);
+        assert_eq!(json(out)["errors"][0]["code"], "runtime-error");
+
+        // 21:30 UTC is already the next day at +05:30.
+        let env = c(r#"{"nowMs": 1791581400000, "offsets": [[0, 330]]}"#);
+        assert_eq!(genui_stream_set_env(s, env.as_ptr()), GENUI_OK);
+        assert_eq!(genui_stream_finish(s, &mut out), GENUI_OK);
+        assert_eq!(json(out)["root"]["props"]["v"], "2026-10-10");
+
+        for (bad, code) in [
+            ("{", GENUI_ERR_JSON),
+            ("[]", GENUI_ERR_INVALID_ARGUMENT),
+            (r#"{"offsets": [[0]]}"#, GENUI_ERR_INVALID_ARGUMENT),
+        ] {
+            assert_eq!(genui_stream_set_env(s, c(bad).as_ptr()), code, "{bad}");
+        }
+        assert_eq!(
+            genui_stream_set_env(s, ptr::null()),
+            GENUI_ERR_INVALID_ARGUMENT
+        );
+        // A refused environment changes nothing.
+        assert_eq!(genui_stream_finish(s, &mut out), GENUI_OK);
+        assert_eq!(json(out)["root"]["props"]["v"], "2026-10-10");
+        genui_stream_free(s);
+        genui_library_free(lib);
+    }
+}
+
+#[test]
+fn diagnostics_and_repair() {
+    unsafe {
+        let lib = library();
+        let bad = c("root = Card(\"A\", [t])\nt = Text(\"\" + (1 + 2)^3)");
+        let mut out = ptr::null_mut();
+        assert_eq!(genui_render(lib, bad.as_ptr(), true, &mut out), GENUI_OK);
+        let r = json(out);
+        assert_eq!(r["diagnostics"][0]["code"], "skipped-character");
+        assert_eq!(r["diagnostics"][0]["statementId"], "t");
+
+        assert_eq!(genui_repair_prompt(lib, bad.as_ptr(), &mut out), GENUI_OK);
+        let p = take(out);
+        assert!(p.contains("`t`") && p.contains("power"), "{p}");
+
+        let good = c("root = Card(\"A\", [])");
+        assert_eq!(genui_repair_prompt(lib, good.as_ptr(), &mut out), GENUI_OK);
+        assert_eq!(take(out), "");
+        assert_eq!(
+            genui_repair_prompt(lib, ptr::null(), &mut out),
+            GENUI_ERR_INVALID_ARGUMENT
+        );
+        genui_library_free(lib);
+    }
+}
+
+#[test]
 fn merge_and_validate() {
     let mut out = ptr::null_mut();
     let cur = c("root = Card(\"A\", [t])\nt = Text(\"old\")");
@@ -363,5 +428,79 @@ fn runtime_queries_mutations_and_fields() {
     );
 
     unsafe { genui_stream_free(s) };
+    unsafe { genui_library_free(lib) };
+}
+
+/// `"format": "jsx"` in the spec reaches every call that takes the library.
+#[test]
+fn a_jsx_library() {
+    let spec = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/libraries/intelligent-ui.json"
+    ))
+    .unwrap();
+    let spec = c(&spec.replacen('{', "{\"format\":\"jsx\",", 1));
+    let mut lib = ptr::null_mut();
+    assert_eq!(
+        unsafe { genui_library_new(spec.as_ptr(), &mut lib) },
+        GENUI_OK
+    );
+    let mut out = ptr::null_mut();
+    assert_eq!(
+        unsafe { genui_prompt(lib, ptr::null(), &mut out) },
+        GENUI_OK,
+        "{}",
+        last_error()
+    );
+    assert!(take(out).contains("<Slider value={number}"));
+
+    let page = "{@body const [n, setN] = useState(2)}<text>{n * 29}</text>";
+    let text = c(page);
+    let mut out = ptr::null_mut();
+    assert_eq!(
+        unsafe { genui_render(lib, text.as_ptr(), true, &mut out) },
+        GENUI_OK
+    );
+    let r = json(out);
+    assert_eq!(r["root"]["props"]["children"][0]["props"]["text"], "58");
+    assert_eq!(r["state"]["$n"], 2);
+    assert_eq!(r["diagnostics"], serde_json::json!([]));
+
+    let bad = c("<text>{fetch(1)}</text>");
+    let mut out = ptr::null_mut();
+    assert_eq!(
+        unsafe { genui_repair_prompt(lib, bad.as_ptr(), &mut out) },
+        GENUI_OK
+    );
+    assert!(take(out).contains("whole reply"));
+    unsafe { genui_library_free(lib) };
+}
+
+/// A page that reads the clock is not the model's mistake: the app sets it on the stream.
+#[test]
+fn a_repair_needs_no_clock() {
+    let spec = c(include_str!("../../../docs/libraries/intelligent-ui.json"));
+    let mut lib = ptr::null_mut();
+    assert_eq!(
+        unsafe { genui_library_new(spec.as_ptr(), &mut lib) },
+        GENUI_OK
+    );
+    for (page, fine) in [
+        (
+            "root = Col([Text(@FormatDate(@Today(), \"date\")), Text(\"\" + @Random(1, 6))])",
+            true,
+        ),
+        ("root = Col([Text(@Nope(@Today()))])", false),
+    ] {
+        let text = c(page);
+        let mut out = ptr::null_mut();
+        assert_eq!(
+            unsafe { genui_repair_prompt(lib, text.as_ptr(), &mut out) },
+            GENUI_OK
+        );
+        let p = take(out);
+        assert_eq!(p.is_empty(), fine, "{p}");
+        assert!(!p.contains("did not set"), "{p}");
+    }
     unsafe { genui_library_free(lib) };
 }

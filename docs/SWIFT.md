@@ -132,6 +132,7 @@ Pass spec and options as the text you have. Do not round-trip them through `JSON
 | `render() -> RenderResult` | Renders what was pushed so far (not final) |
 | `finish() -> RenderResult` | Renders final. Throws `.invalidArgument` if the bytes end inside a UTF-8 sequence |
 | `setState(_ name: String, valueJSON: String)` | User input. `name` is `$` plus ASCII letters, digits or `_` (`"$sel"`); anything else throws `.invalidArgument`. `valueJSON` is any JSON text (`"\"b\""`, `"42"`); bad JSON throws `.json` |
+| `setEnv(now: Date = Date(), timeZone: TimeZone = .current, seed: UInt64 = random)`, `setEnv(json:)` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](API.md#built-in-library-functions). Call it once per stream, and again when the day changes |
 
 Behaviour, checked against `crates/genui-lang/src/lib.rs` and by running it:
 - Each render re-parses the whole reply, so the finished result equals `library.render(text)`.
@@ -141,7 +142,7 @@ Behaviour, checked against `crates/genui-lang/src/lib.rs` and by running it:
 
 ### Results
 
-`RenderResult` (`Codable`, `Sendable`, `Hashable`): `root: JSONValue` (`.null` when nothing renders yet), `errors: [LangError]`, `unresolved`, `orphans`, `incomplete`, `state: [String: JSONValue]`. Shapes and error codes: [API.md](API.md).
+`RenderResult` (`Codable`, `Sendable`, `Hashable`): `root: JSONValue` (`.null` when nothing renders yet), `errors: [LangError]`, `unresolved`, `orphans`, `incomplete`, `state: [String: JSONValue]`, `diagnostics: [Diagnostic]`. An `"error"` diagnostic means the parser cut or dropped something: `lib.repairPrompt(_:)` gives the message that asks the model to fix it. Shapes and error codes: [API.md](API.md).
 
 `LangError` has `source`, `code`, `statementId?`, `component?`, `path?`, `message`, `hint?`, `severity?`. Match on `code`. `message` and `hint` are written for the model: do not show them to users.
 
@@ -489,7 +490,7 @@ swift test
 
 `Tests/GenuiTests/GenuiTests.swift` uses Swift Testing (8 tests) and reads fixtures from `crates/genui-lang/tests/fixtures` by path, so it runs only inside the checkout:
 - the ABI version matches the header;
-- the Level 1 program cases (those without a patch, validation rules or `@Upper`; the test requires at least 30 to run);
+- the Level 1 program cases (those without a patch or validation rules; the test requires at least 30 to run);
 - the system prompt equals lang-core's, byte for byte;
 - a stream split inside a character equals a batch render;
 - user state survives a re-parse, and actions come back as data;
@@ -506,7 +507,7 @@ CI: the `swift` job in `.github/workflows/ci.yml` runs on `macos-15`, installs `
 From `bindings/swift/README.md`:
 - Release distribution (the zip and `url:` binary target in section 2).
 - iOS slices built and tested.
-- Custom library functions: they evaluate to `null` with a `runtime-error` entry, because the C ABI has no host callback.
+- Library functions of your own. A function genui does not implement reads null with a `runtime-error`, because the C ABI has no host callback. The [built-in ones](API.md#built-in-library-functions) work.
 - An `AsyncSequence` of frames. Today the host decides when to render (section 4).
 
 Also missing from the C ABI, so from Swift: a call that resets state to its defaults (section 4 reads them from a one-shot render instead).

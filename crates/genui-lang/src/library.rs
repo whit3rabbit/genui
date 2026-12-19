@@ -4,6 +4,7 @@
 use indexmap::IndexMap;
 use serde_json::{Map, Value as Json};
 
+use crate::jsx::Format;
 use crate::parser::{BUILTIN_ACTIONS, BUILTIN_FUNCTIONS};
 
 #[derive(Debug, Clone)]
@@ -30,6 +31,9 @@ pub struct Library {
     pub id: Option<String>,
     pub version: Option<String>,
     pub root: Option<String>,
+    /// How its pages are written: `"format": "jsx"`, or OpenUI Lang. The prompt, the parser
+    /// and the repair request all read it here, so they cannot disagree.
+    pub format: Format,
     pub components: IndexMap<String, Callable>,
     pub functions: IndexMap<String, Callable>,
     pub actions: IndexMap<String, Callable>,
@@ -53,7 +57,7 @@ pub enum Slot<'a> {
     Any,
     /// Every option is a `$ref` to a component: accepts any component, data is a mismatch.
     Component,
-    /// `ActionExpression` or action names: in 1.0 it accepts any value.
+    /// `ActionExpression` or action names: it accepts any value.
     Action,
     Typed(&'a Json),
 }
@@ -78,6 +82,7 @@ impl Library {
             id: str_field(spec, "id"),
             version: str_field(spec, "version"),
             root: str_field(spec, "root"),
+            format: Format::of(spec)?,
             defs,
             ..Default::default()
         };

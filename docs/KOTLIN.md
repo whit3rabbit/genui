@@ -25,7 +25,7 @@ JVM:
 ```bash
 cd bindings/kotlin
 ./build-native.sh host        # native/host/libgenui_jni.{dylib,so}
-gradle jar                    # build/libs/genui-0.2.0.jar
+gradle jar                    # build/libs/genui-0.3.0.jar
 ```
 
 Put the jar on the classpath and the native library on `java.library.path` (`-Djava.library.path=<dir>`). `Native` calls `System.loadLibrary("genui_jni")` on first use.
@@ -49,7 +49,7 @@ It mirrors the Swift binding ([SWIFT.md](SWIFT.md) section 3), with Kotlin names
 | `Genui.merge(current, patch)` | `Genui.merge(current:patch:)` |
 | `Genui.validate(valueJson, rulesJson): ValidationResult` (`Valid`, `Invalid(rule)`, `Unchecked(rule)`) | `Genui.validate(valueJSON:rulesJSON:)` |
 | `GenuiLibrary(specJson)`, `prompt(optionsJson?)`, `render(text, isFinal = true)`, `renderJson(...)`, `makeStream()` | same |
-| `GenuiStream.push(String)`, `push(ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)` | same |
+| `GenuiStream.push(String)`, `push(ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `setEnv(envJson)` ([clock, zone, seed](API.md#built-in-library-functions)) | same; `setEnv(json:)` |
 | `toolCalls()`, `toolResult(id: Long, resultJson)`, `toolError(id, message)`, `dispatch(pointer?, form?, label?)`, `invalidate(statement)`, `setField(form?, name, valueJson, componentType?)` | same, `id: UInt64` |
 | `close()` (`AutoCloseable`, use `use { }`) | `deinit` |
 | `GenuiException(code, rawCode, message)` | `GenuiError(code, message)` |
@@ -98,7 +98,7 @@ cd bindings/kotlin && gradle test
 
 `gradle test` runs `build-native.sh host` first (cargo's own up-to-date check keeps it quick) and loads the library from `native/host`. The project has no Gradle wrapper: use Gradle 9 (9.8.0 was used here). Tested with JDK 17 and Kotlin 2.4.20 on macOS (Apple silicon).
 
-`src/test/kotlin/.../GenuiTest.kt`, 12 tests: ABI version; the 46 level 1 program cases (the same selection as Swift and TypeScript: no patch, validation or `@Upper` cases, at least 30 must run); prompt byte-identity; a stream split inside a character equals batch; user state and actions; merge and validate with `Unchecked`; error codes (bad JSON, rejected spec, NUL, unpaired surrogate, size limit, truncated UTF-8); per-call error messages; a stream outliving its library; closed handles; the JSON reader; and the runtime (queries, mutations, forms, label dispatch, tool errors, invalidate), as Swift's `runtimeQueriesMutationsAndForms`.
+`src/test/kotlin/.../GenuiTest.kt`, 14 tests: ABI version; the 49 level 1 program cases (the same selection as Swift and TypeScript: no patch or validation cases, at least 30 must run); prompt byte-identity; a stream split inside a character equals batch; user state and actions; merge and validate with `Unchecked`; error codes (bad JSON, rejected spec, NUL, unpaired surrogate, size limit, truncated UTF-8); per-call error messages; a stream outliving its library; closed handles; the JSON reader; and the runtime (queries, mutations, forms, label dispatch, tool errors, invalidate), as Swift's `runtimeQueriesMutationsAndForms`.
 
 On Android:
 

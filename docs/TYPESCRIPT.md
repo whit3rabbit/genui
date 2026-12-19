@@ -51,7 +51,7 @@ What that means for a consumer:
 
 ## 3. Loading
 
-`loadGenui(source)` takes the bytes (`BufferSource`) or a compiled `WebAssembly.Module` and returns a `Genui`. Each call creates an independent instance with its own memory. It throws `GenuiError` (`invalidArgument`) when the module's ABI version is not the one the wrapper expects (`ABI_VERSION`, 1).
+`loadGenui(source)` takes the bytes (`BufferSource`) or a compiled `WebAssembly.Module` and returns a `Genui`. Each call creates an independent instance with its own memory. It throws `GenuiError` (`invalidArgument`) when the module's ABI version is not the one the wrapper expects (`ABI_VERSION`, 2).
 
 ### Node
 
@@ -205,7 +205,7 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 | Export | What it does |
 | --- | --- |
 | `loadGenui(source: WebAssembly.Module \| BufferSource): Promise<Genui>` | Compiles if needed, instantiates with no imports, checks the ABI version |
-| `ABI_VERSION` | `1`. Must equal `GENUI_ABI_VERSION` in `crates/genui-ffi/include/genui.h` |
+| `ABI_VERSION` | `2`. Must equal `GENUI_ABI_VERSION` in `crates/genui-ffi/include/genui.h` |
 | `ErrorCode` | `{ invalidArgument: 1, json: 2, library: 3, limit: 4, panic: 5 }` (a `const` object, not an enum) |
 | `GenuiError` | `Error` subclass with `code: number` (one of `ErrorCode`) and the module's message |
 | `isComponent`, `isAction`, `isBinding` | Shape guards for walking `root` (section 7) |
@@ -239,6 +239,7 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 | `render()` | `RenderResult` | Renders what was pushed so far (not final) |
 | `finish()` | `RenderResult` | Renders as final and marks the reply ended. Throws `invalidArgument` if the bytes end inside a UTF-8 character |
 | `setState(name: string, value: Json)` | `void` | User input. `name` includes the `$` and is `$` plus ASCII letters, digits or `_`; anything else throws `invalidArgument`. Program defaults never overwrite it |
+| `setEnv(env: Env)` | `void` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](API.md#built-in-library-functions). `localEnv()` builds it from this device |
 | `free()` | `void` | Releases the handle. Safe twice |
 
 Stream lifecycle, from `crates/genui-lang/src/lib.rs` (`Stream`):
@@ -247,7 +248,7 @@ Stream lifecycle, from `crates/genui-lang/src/lib.rs` (`Stream`):
 
 ### `RenderResult`
 
-`{ root, errors, unresolved, orphans, incomplete, state }`. `root` is the summary tree or `null`. Match errors on `code`; `message` and `hint` are written for the model, not the user. Full shapes in [API.md](API.md).
+`{ root, errors, unresolved, orphans, incomplete, state, diagnostics }`. `root` is the summary tree or `null`. Match errors on `code`; `message` and `hint` are written for the model, not the user. Full shapes in [API.md](API.md).
 
 ## 5. Errors, traps, freeing, limits
 

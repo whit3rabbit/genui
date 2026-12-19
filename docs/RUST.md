@@ -64,11 +64,12 @@ Everything below is re-exported from the crate root (`crates/genui-lang/src/lib.
 | `Library` | A parsed library spec: `Library::from_json(&str)` or `Library::from_value(&serde_json::Value)`. Errors are `LibraryError` (implements `std::error::Error`) |
 | `render(text, &lib, final_, &host)` | Parse and render once. Returns `(Rendered, StateStore)` |
 | `Stream` | A reply arriving in chunks: `push`, `render`, `finish`, `set_state`, `state`, `text` |
-| `Rendered` | `root` (summary tree as `serde_json::Value`, or null), `errors`, `unresolved`, `orphans`, `incomplete`. `Serialize` |
+| `Rendered` | `root` (summary tree as `serde_json::Value`, or null), `errors`, `unresolved`, `orphans`, `incomplete`, `diagnostics` (text the parser dropped or cut, [API.md](API.md#diagnostics)). `Serialize` |
 | `StateStore` | `IndexMap<String, Value>`: `$name` to value |
 | `Document` | Lower level: `Document::parse(text, &lib, final_)`, then `initial_state`, `state_over`, `render`, `root_value` |
-| `Host`, `NoHost` | Custom library functions. `NoHost` has none |
+| `Host`, `NoHost`, `StdHost` | Library functions. `NoHost` has none; `StdHost::new(env)` has the [59 built-in ones](API.md#built-in-library-functions), with the clock, time zone and seed in `Env` |
 | `system_prompt(&spec, &options)` | The system prompt for a library spec (`serde_json::Value` in, `String` out). `PromptSpec` is the parsed form |
+| `repair_prompt(text, &lib, &host)` | The next user message for a model whose finished reply has problems, or `None` |
 | `merge(current, patch)` | Edit mode: apply a patch program to a program, by statement name |
 | `validate(&value, &rules)` | One field against a rules object: `Validation::{Valid, Invalid(rule), Unchecked(rule)}` |
 | `serialize(&value, &lib)` | A root `Value` back to program text (`root = ...`) |
@@ -196,7 +197,7 @@ pub fn to_json(r: &Rendered, state: &StateStore) -> Json {
 Output for the reply in section 4:
 
 ```json
-{"root":{"type":"Stack","props":{"children":[...]}},"errors":[],"unresolved":[],"orphans":[],"incomplete":false,"state":{}}
+{"root":{"type":"Stack","props":{"children":[...]}},"errors":[],"unresolved":[],"orphans":[],"incomplete":false,"diagnostics":[],"state":{}}
 ```
 
 This is `RenderResult` in `bindings/typescript/src/types.ts` and `render-result.schema.json` in [schema/](schema). `to_plain_json` writes whole numbers as JSON integers (`num_json` in `src/value.rs`), as the summary does.
@@ -275,7 +276,7 @@ What the evaluator does (`src/eval.rs`):
 - `Err(text)` becomes a `runtime-error` entry and the value null. With `NoHost`, `@Upper` gives `"@Upper failed: no implementation for @Upper"` and the `Text` that needed it is left out of the tree.
 - A result that does not match `returns` is replaced by null with a `runtime-error`.
 
-Only Rust hosts can do this today. Over the C ABI, Swift and WebAssembly, every custom function gives null and a `runtime-error` (README, "Not done").
+Only Rust hosts can add functions. `StdHost` already implements those of the Intelligent UI library: in your own `Host`, match your names first, then forward `call_function`, `cost`, `begin_render` and `begin_steps` to a `StdHost` kept for the stream.
 
 ## 12. Threads and ownership
 

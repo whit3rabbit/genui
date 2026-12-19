@@ -35,6 +35,28 @@ class Basics(unittest.TestCase):
         with genui.library(spec) as lib:
             self.assertEqual(lib.prompt(json.dumps({"tools": spec["tools"]})), expected)
 
+    def test_diagnostics_and_repair(self) -> None:
+        spec = {"root": "T", "schema": {"$defs": {"T": {"properties": {"v": {}}}}}}
+        bad = "root = T(r)\nr = (1 + 2)^3"
+        with genui.library(spec) as lib:
+            (d,) = lib.render(bad)["diagnostics"]
+            self.assertEqual((d["code"], d["severity"], d["text"]), ("trailing-tokens", "error", "^3"))
+            self.assertIn("`r`", lib.repair_prompt(bad) or "")
+            self.assertIsNone(lib.repair_prompt("root = T(1)"))
+            self.assertEqual(lib.render("root = T(1)")["diagnostics"], [])
+
+    def test_env_gives_a_clock_and_a_zone(self) -> None:
+        today = {"params": {"properties": {}}, "returns": {"type": "string"}}
+        spec = {"schema": {"$defs": {"T": {"properties": {"v": {}}}}, "functions": {"Today": today}}}
+        with genui.library(spec) as lib, lib.stream() as s:
+            s.push("root = T(@Today())")
+            self.assertEqual(s.finish()["errors"][0]["code"], "runtime-error")
+            # 21:30 UTC is already the next day at +05:30.
+            s.set_env({"nowMs": 1791581400000, "offsets": [[0, 330]]})
+            self.assertEqual(s.finish()["root"]["props"]["v"], "2026-10-10")
+            with self.assertRaises(GenuiError):
+                s.set_env([])
+
     def test_merge_and_validate(self) -> None:
         self.assertEqual(
             genui.merge('root = Stack([a])\na = Text("x")', 'a = Text("y")'),
@@ -54,8 +76,7 @@ class Basics(unittest.TestCase):
 class Conformance(unittest.TestCase):
     def test_program_cases(self) -> None:
         """Level 1 program cases: input.oui + expected.json. Streaming, editing and
-        validation cases need chunks, a patch or rules, and are covered by the Rust suite;
-        cases calling the fixture's @Upper need a host function the C ABI does not offer."""
+        validation cases need chunks, a patch or rules, and are covered by the Rust suite."""
         ran = 0
         with genui.library(LIBRARY_SPEC) as lib:
             for area in sorted((FIXTURES / "1.0").iterdir()):
@@ -66,8 +87,6 @@ class Conformance(unittest.TestCase):
                     if not src.is_file() or (case / "patch.oui").exists() or (case / "validation.json").exists():
                         continue
                     text = src.read_text(encoding="utf-8")
-                    if "@Upper" in text:
-                        continue
                     expected = json.loads((case / "expected.json").read_text(encoding="utf-8"))
                     got = lib.render(text, True)
                     with self.subTest(case=f"{area.name}/{case.name}"):

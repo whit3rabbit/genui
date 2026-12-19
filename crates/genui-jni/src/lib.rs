@@ -29,11 +29,11 @@ use std::ptr;
 
 use genui_ffi::{
     genui_abi_version, genui_last_error, genui_library_free, genui_library_new, genui_merge,
-    genui_prompt, genui_render, genui_stream_dispatch, genui_stream_finish, genui_stream_free,
-    genui_stream_invalidate, genui_stream_new, genui_stream_push, genui_stream_render,
-    genui_stream_set_field, genui_stream_set_state, genui_stream_tool_calls,
-    genui_stream_tool_result, genui_string_free, genui_validate, GenuiLibrary, GenuiStream,
-    GENUI_OK,
+    genui_prompt, genui_render, genui_repair_prompt, genui_stream_dispatch, genui_stream_finish,
+    genui_stream_free, genui_stream_invalidate, genui_stream_new, genui_stream_push,
+    genui_stream_render, genui_stream_set_env, genui_stream_set_field, genui_stream_set_state,
+    genui_stream_tool_calls, genui_stream_tool_result, genui_string_free, genui_validate,
+    GenuiLibrary, GenuiStream, GENUI_OK,
 };
 
 type JInt = i32;
@@ -251,6 +251,20 @@ pub unsafe extern "system" fn Java_io_github_whit3rabbit_genui_Native_render(
 }
 
 #[no_mangle]
+pub unsafe extern "system" fn Java_io_github_whit3rabbit_genui_Native_repairPrompt(
+    env: Env,
+    _class: JObject,
+    h: JLong,
+    text: JObject,
+    out: JObject,
+) -> JInt {
+    let text = c_string(env, text);
+    let mut s = ptr::null_mut();
+    let rc = genui_repair_prompt(lib(h), ptr_of(&text), &mut s);
+    give(env, out, rc, s)
+}
+
+#[no_mangle]
 pub unsafe extern "system" fn Java_io_github_whit3rabbit_genui_Native_streamNew(
     env: Env,
     _class: JObject,
@@ -320,6 +334,17 @@ pub unsafe extern "system" fn Java_io_github_whit3rabbit_genui_Native_streamSetS
     let name = c_string(env, name);
     let value = c_string(env, value);
     genui_stream_set_state(stream(h), ptr_of(&name), ptr_of(&value))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_io_github_whit3rabbit_genui_Native_streamSetEnv(
+    env: Env,
+    _class: JObject,
+    h: JLong,
+    json: JObject,
+) -> JInt {
+    let json = c_string(env, json);
+    genui_stream_set_env(stream(h), ptr_of(&json))
 }
 
 #[no_mangle]

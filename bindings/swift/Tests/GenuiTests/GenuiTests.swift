@@ -22,8 +22,7 @@ private func library() throws -> GenuiLibrary {
 }
 
 /// Level 1 program cases (input.oui + expected.json). Streaming, editing and validation
-/// cases are covered by the Rust suite; cases calling the fixture's @Upper need a host
-/// function the C ABI does not offer yet.
+/// cases are covered by the Rust suite.
 @Test func conformanceProgramCases() throws {
     struct Expected: Decodable {
         let root: JSONValue
@@ -50,7 +49,6 @@ private func library() throws -> GenuiLibrary {
                   !fm.fileExists(atPath: dir.appendingPathComponent("validation.json").path)
             else { continue }
             let source = try String(contentsOf: input, encoding: .utf8)
-            if source.contains("@Upper") { continue }
             let expected = try JSONDecoder().decode(
                 Expected.self, from: Data(contentsOf: dir.appendingPathComponent("expected.json")))
             let got = try lib.render(source)
@@ -116,6 +114,31 @@ private func library() throws -> GenuiLibrary {
     #expect(try Genui.validate(valueJSON: "\"\"", rulesJSON: "{\"required\": true}") == .invalid(rule: "required"))
     #expect(try Genui.validate(valueJSON: "\"ab\"", rulesJSON: "{\"pattern\": \"^[a-z]+$\"}") == .valid)
     #expect(try Genui.validate(valueJSON: "\"ab\"", rulesJSON: "{\"pattern\": \"(?=a)\"}") == .unchecked(rule: "pattern"))
+}
+
+@Test func diagnosticsAndRepair() throws {
+    let lib = try library()
+    let bad = "root = Stack([a])\na = Text((1 + 2)^3 \"x\")\nb = (1 + 2)^3"
+    let found = try lib.render(bad).diagnostics
+    #expect(found.contains { $0.code == "trailing-tokens" && $0.statementId == "b" && $0.severity == "error" })
+    #expect(try lib.repairPrompt(bad)?.contains("`b`") == true)
+    #expect(try lib.repairPrompt("root = Stack([])") == nil)
+    #expect(try lib.render("root = Stack([])").diagnostics.isEmpty)
+}
+
+@Test func environmentGivesAClockAndAZone() throws {
+    let lib = try GenuiLibrary(specJSON: #"{"root": "T", "schema": {"$defs": {"T": {"properties": {"v": {}}}}, "functions": {"Today": {"params": {"properties": {}}, "returns": {"type": "string"}}, "FormatDate": {"params": {"properties": {"date": {}, "style": {"type": "string"}}, "required": ["date"]}, "returns": {"type": "string"}}}}}"#)
+    let stream = try lib.makeStream()
+    try stream.push(#"root = T([@Today(), @FormatDate("2026-07-01T16:00:00Z", "time")])"#)
+    #expect(try stream.finish().errors.first?.code == "runtime-error")
+    let now = Date(timeIntervalSince1970: 1_791_581_400)
+    // 21:30 UTC is already the next day in Kolkata.
+    try stream.setEnv(now: now, timeZone: TimeZone(identifier: "Asia/Kolkata")!)
+    #expect(try stream.finish().root["props"]?["v"] == .array([.string("2026-10-10"), .string("9:30 PM")]))
+    // Summer time, so the transitions are read too.
+    try stream.setEnv(now: now, timeZone: TimeZone(identifier: "America/New_York")!)
+    #expect(try stream.finish().root["props"]?["v"] == .array([.string("2026-10-09"), .string("12:00 PM")]))
+    #expect(throws: GenuiError.self) { try stream.setEnv(json: "[]") }
 }
 
 @Test func errorsCarryCodeAndMessage() throws {

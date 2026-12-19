@@ -235,6 +235,7 @@ impl Stream {
         if !self.ended {
             return Vec::new();
         }
+        host.begin_render();
         let doc = self.live_doc(lib);
         let deps = doc.query_deps();
         let cycles = doc.query_cycles();
@@ -445,6 +446,7 @@ impl Stream {
         form: Option<String>,
         out: &mut Dispatch,
     ) {
+        host.begin_steps();
         let doc = self.live_doc(lib);
         let f = form.as_deref();
         let mut spent = 0;

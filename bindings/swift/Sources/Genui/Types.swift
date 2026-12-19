@@ -71,7 +71,7 @@ public struct ActionStep: Sendable, Hashable {
     public let args: [JSONValue]
 }
 
-/// An entry of `errors` (OpenUI Lang 1.0, section 8.3). Match on `code`; `message` and
+/// An entry of `errors` (OpenUI Lang 1.1, section 8.3). Match on `code`; `message` and
 /// `hint` are text for the model.
 public struct LangError: Sendable, Hashable, Codable {
     public let source: String
@@ -83,6 +83,20 @@ public struct LangError: Sendable, Hashable, Codable {
     public let hint: String?
     /// `"warning"` for an error the page still renders through.
     public let severity: String?
+}
+
+/// An entry of `diagnostics`: source text the parser dropped or cut without an error.
+public struct Diagnostic: Sendable, Hashable, Codable {
+    /// `statement-dropped`, `trailing-tokens`, `skipped-character`, `lost-arguments`,
+    /// `unsupported-syntax`, `unknown-prop` or `limit-exceeded`.
+    public let code: String
+    /// `"error"`: the page may show a wrong value. `"warning"`: it is as written.
+    public let severity: String
+    public let statementId: String?
+    /// The source text concerned, at most 120 characters.
+    public let text: String
+    public let message: String
+    public let hint: String?
 }
 
 /// One render of a reply.
@@ -99,6 +113,9 @@ public struct RenderResult: Sendable, Hashable, Codable {
     public let incomplete: Bool
     /// State values after this render, `["$name": value]`.
     public let state: [String: JSONValue]
+    /// Text the parser dropped or cut: `(1 + 2)^3` renders 3. Check for severity `"error"`
+    /// before trusting the page, or ask for a repair (`GenuiLibrary.repairPrompt`).
+    public let diagnostics: [Diagnostic]
 }
 
 /// The result of `Genui.validate`. Never treat `.unchecked` as valid: the pattern could mean

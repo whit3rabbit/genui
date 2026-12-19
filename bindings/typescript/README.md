@@ -1,6 +1,6 @@
 # genui for TypeScript
 
-OpenUI Lang 1.0 in WebAssembly: genui's C ABI ([`genui.h`](../../crates/genui-ffi/include/genui.h)) compiled for `wasm32-unknown-unknown`, with a TypeScript wrapper. Runs in Node and browsers. No dependencies.
+OpenUI Lang 1.1 in WebAssembly: genui's C ABI ([`genui.h`](../../crates/genui-ffi/include/genui.h)) compiled for `wasm32-unknown-unknown`, with a TypeScript wrapper. Runs in Node and browsers. No dependencies.
 
 The module imports nothing, so it has no access to the network, files, timers or the page. `test/genui.test.ts` checks that.
 
@@ -55,7 +55,7 @@ Needs:
 `build-wasm.sh` writes `genui_ffi.wasm` here, about 1.3 MB (mostly `regex`'s Unicode tables), using the workspace's `wasm` profile (size-optimised, LTO).
 
 The tests run:
-- 46 OpenUI conformance cases through the module;
+- 49 OpenUI conformance cases through the module;
 - the lang-core prompt fixture, byte for byte;
 - streaming split inside a character;
 - errors and limits;

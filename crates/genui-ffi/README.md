@@ -1,6 +1,6 @@
 # genui-ffi
 
-C ABI over [`genui-lang`](https://crates.io/crates/genui-lang) (OpenUI Lang 1.0) for native hosts: opaque handles, JSON strings in and out. Builds as a `staticlib` (link from C, Swift, or anything with a C FFI) and an `rlib` (a Rust crate with its own C library re-exports these symbols, so an app links one Rust runtime).
+C ABI over [`genui-lang`](https://crates.io/crates/genui-lang) (OpenUI Lang 1.1) for native hosts: opaque handles, JSON strings in and out. Builds as a `staticlib` (link from C, Swift, or anything with a C FFI) and an `rlib` (a Rust crate with its own C library re-exports these symbols, so an app links one Rust runtime).
 
 The header is [`include/genui.h`](https://github.com/whit3rabbit/genui/blob/main/crates/genui-ffi/include/genui.h). Its first lines are the contract:
 1. **Errors:** a non-zero return code, with the message from `genui_last_error` on the same thread.

@@ -1,7 +1,7 @@
 {
   "name": "genui",
-  "version": "0.2.0",
-  "description": "OpenUI Lang 1.0 in WebAssembly: parse, validate and evaluate model-written UI. No I/O.",
+  "version": "0.3.0",
+  "description": "OpenUI Lang 1.1 in WebAssembly: parse, validate and evaluate model-written UI. No I/O.",
   "license": "MIT",
   "private": true,
   "type": "module",

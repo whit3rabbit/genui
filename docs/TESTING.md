@@ -95,9 +95,8 @@ From each area's `README.md` in the fixtures:
 | No `input.oui` (it has `chunks.json`) | 4 | Streaming is covered by the Rust harness |
 | Has `patch.oui` | 5 | Editing is covered by the Rust harness |
 | Has `validation.json` | 1 | No program to render |
-| `input.oui` contains `@Upper` | 3 (`evaluation/010`, `evaluation/011`, `errors/014`) | The C ABI has no host callback for custom functions yet (README, "Not done") |
 
-That leaves 46 (TypeScript prints `# 46 cases`, Python `46 conformance cases`; the Swift test prints no count). All three assert at least 30 ran. They compare `root`, `incomplete`, `unresolved` and `orphans` as sets, error codes as a sorted list, and `state` when expected. They do not compare `statementId` or `errorObjects`, and do not run the round trip.
+That leaves 49 (TypeScript prints `# 49 cases`, Python `49 conformance cases`; `@Upper` is one of genui's built-in library functions; the Swift test prints no count). All three assert at least 30 ran. They compare `root`, `incomplete`, `unresolved` and `orphans` as sets, error codes as a sorted list, and `state` when expected. They do not compare `statementId` or `errorObjects`, and do not run the round trip.
 
 ## 3. Random inputs (`crates/genui-lang/tests/random.rs`)
 
@@ -141,6 +140,9 @@ One test per bound in AGENTS.md invariant 2, using a two-component library:
 | `oversized_reply_is_refused_whole` | `MAX_SOURCE_BYTES`: `limit-exceeded`, null root |
 | `runaway_evaluation_stops_with_runtime_error` | Step budget: three nested `@Each` over 100 items, `runtime-error` within 10 s |
 | `deep_nesting_drops_the_statement` | Parser depth: 10,000 nested brackets drop that statement with a `limit-exceeded` naming it; the rest renders |
+| `long_operator_chains_are_refused` | `MAX_HEIGHT`: 500 KB of `+1`, `.b`, `[0]` and the like, on a 2 MiB stack |
+| `jsx_input_is_bounded` | JSX pages of 500 KB in every shape that nests, chains or repeats, on a 2 MiB stack, each render under 10 s |
+| `jsx_growth_is_budgeted` | JSX methods that build large values: each gives a `runtime-error` and less than 4 MiB |
 | `reference_fan_out_is_linear` | 40 statements each referencing the next twice (2^40 paths) finish within 10 s |
 | `long_reference_chain_stops_with_runtime_error` | `MAX_EVAL_DEPTH`: a 4000-statement chain |
 | `set_value_that_contains_its_own_action_terminates` | The `in_set_value` guard |
@@ -189,7 +191,7 @@ Without a C compiler the test fails; it never skips.
 
 `npm test` runs `build-wasm.sh` (`cargo rustc --profile wasm --target wasm32-unknown-unknown --crate-type cdylib`, then a copy into the folder), then `node --test test/*.test.ts`. Node 22.18 or later runs `.ts` directly. Pass the glob: Node 22 `node --test test/` finds no `.ts` files.
 
-- The module's import list is `[]` (AGENTS.md invariant 5) and the ABI version is 1.
+- The module's import list is `[]` (AGENTS.md invariant 5) and the ABI version is 2.
 - The 46 conformance cases (section 2).
 - Streaming split inside a UTF-8 character equals a batch render; user state survives; actions are data; the prompt is byte-identical to `expected-prompt.txt`.
 - Errors carry code and message and leave the instance usable; a double `free` is safe; freeing the library before its stream is safe.
@@ -245,7 +247,7 @@ A JSON shape change touches Rust, Swift, Kotlin, TypeScript, Python and Go toget
 - Level 2 (`interactions.json`, 12 cases) runs in Rust, Swift and TypeScript. The bindings have no parser API, so their replays find a clicked or typed component from the statement line in `input.oui` (`id = Button("Label"`) instead of the parsed statement; a fixture whose statement does not start that way would not be found. Swift takes the first argument's prop name from `components[type].signature`, since `JSONValue` loses the schema's key order, and walks props in sorted order, so with two equal matches it could pick a different component than Rust (no fixture has two).
 - The binding suites compare error codes only, not `statementId` or `errorObjects`.
 - `random.rs` seeds only from `input.oui`; streaming and editing fixtures are not mutated, and `merge` always gets the same patch.
-- Only two limits tests run on the 2 MiB stack; `deep_nesting_drops_the_statement` runs on the test harness's own thread.
+- Only four limits tests run on the 2 MiB stack; `deep_nesting_drops_the_statement` runs on the test harness's own thread.
 - No test of the TypeScript wrapper marking an instance dead after a `WebAssembly.RuntimeError` (a trap).
 - `harness_detects_a_wrong_expectation` does not mutate `state`, `statements` or `errorObjects`.
 
@@ -258,8 +260,14 @@ Do this as its own change. Steps:
 3. Replace `crates/genui-lang/tests/fixtures/prompt/expected-spec.json` and `expected-prompt.txt` with the files from `packages/swift-lang/Tests/SharedFixtureTests/Fixtures/`.
 4. Diff `packages/lang-core/src/parser/prompt.ts` between the old and new commit, and port any change to `crates/genui-lang/src/prompt.rs`.
 5. Update the full commit hash in `fixtures/NOTICE.md`, the short one in AGENTS.md section 2, and the license text in `NOTICE.md` if upstream's changed.
-6. Run everything: `cargo test --locked` (watch `cases, failed, partial` with `--nocapture`), the long random pass, and both bindings. New `@Upper` cases change the binding count of 46; update the README and the binding READMEs if it moves.
+6. Run everything: `cargo test --locked` (watch `cases, failed, partial` with `--nocapture`), the long random pass, and both bindings. New cases change the binding count of 49; update the README and the binding READMEs if it moves.
 7. Note in the commit message which new cases needed code changes.
+
+### The Intelligent UI fixtures
+
+`crates/genui-lang/tests/fixtures/intelligent-ui/` (its `NOTICE.md` names the commit) and `docs/libraries/intelligent-ui.json` come from the same upstream commit: replace them together. `src/stdfn/tests.rs` replays the 3,125 recorded calls through whole renders. Calls that differ on purpose are grouped by reason in `DIFFERENT`, and `KNOWN` pins their number, so a new difference inside a group also fails. These files are not in the published crate, so `cargo test` passes only in this repository.
+
+Other tests of this release: `tests/jsx.rs` (a JSX and an OpenUI Lang program must give the same `root`, every prefix of a page, clicks, what is refused, and that the prompt shows only what works), `random_jsx_never_panics_or_hangs` in `tests/random.rs`, `tests/diagnostics.rs` (each kind of dropped text, and `repair_prompt`), `tests/state_defaults.rs` (what a `$state` default may read, Lang 1.1).
 
 ## 10. CI and `act`
 
@@ -278,14 +286,14 @@ Do this as its own change. Steps:
 
 What a passing `act` run does not prove: x86_64 Linux (the documented runs used `linux/arm64`), GitHub's hosted images (act containers run as root with different tools), macOS or Windows in CI, caching, and anything in a real GitHub run. Per the README, GitHub's own runners have not run these jobs yet. `act` was not run while writing this document.
 
-**Publish dry run.** `publish.yml` runs on `v*` tags: the `checks` job calls `ci.yml`, then `publish` checks that the tag names the version of both crates and that the tagged commit is on `main`, takes the `CARGO_REGISTRY_TOKEN` secret or else a token from `rust-lang/crates-io-auth-action` (OIDC), and publishes. With `--secret-file /dev/null` the secret is empty, so the OIDC path runs. The README says that under `act` the publish job stops at that auth step, because act has no OIDC token, so a run with a `push` event whose `ref` is `refs/tags/v0.2.0` cannot publish. The event file and command, built from the README's CI command (not run for this document):
+**Publish dry run.** `publish.yml` runs on `v*` tags: the `checks` job calls `ci.yml`, then `publish` checks that the tag names the version of both crates and that the tagged commit is on `main`, takes the `CARGO_REGISTRY_TOKEN` secret or else a token from `rust-lang/crates-io-auth-action` (OIDC), and publishes. With `--secret-file /dev/null` the secret is empty, so the OIDC path runs. The README says that under `act` the publish job stops at that auth step, because act has no OIDC token, so a run with a `push` event whose `ref` is `refs/tags/v0.3.0` cannot publish. The event file and command, built from the README's CI command (not run for this document):
 
 ```bash
-printf '{"ref":"refs/tags/v0.2.0"}\n' > "${TMPDIR:-/tmp}/genui-tag.json"
+printf '{"ref":"refs/tags/v0.3.0"}\n' > "${TMPDIR:-/tmp}/genui-tag.json"
 act push -e "${TMPDIR:-/tmp}/genui-tag.json" -W .github/workflows/publish.yml \
   -P ubuntu-22.04=catthehacker/ubuntu:act-22.04 \
   --container-architecture linux/arm64 --container-daemon-socket - --no-cache-server \
   --secret-file /dev/null --env-file /dev/null --var-file /dev/null --input-file /dev/null
 ```
 
-The tag must name the version in `Cargo.toml` (0.2.0 today) or the version check stops first. If the auth step ever gets a token under `act`, stop the run.
+The tag must name the version in `Cargo.toml` (0.3.0 today) or the version check stops first. If the auth step ever gets a token under `act`, stop the run.

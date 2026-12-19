@@ -1,12 +1,14 @@
 [package]
 name = "genui-lang"
-description = "OpenUI Lang 1.0 parser, validator and evaluator. No I/O."
+description = "OpenUI Lang 1.1 parser, validator and evaluator. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
+# 1.7 MB of recordings that only this repository's tests read.
+exclude = ["tests/fixtures/intelligent-ui"]
 keywords = ["openui", "generative-ui", "llm", "parser", "ui"]
 categories = ["parser-implementations", "gui"]
 

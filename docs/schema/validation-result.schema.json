@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/whit3rabbit/genui/docs/schema/validation-result.schema.json",
-  "title": "genui validation result (ABI version 1)",
+  "title": "genui validation result (ABI version 2)",
   "description": "What genui_validate returns. `unchecked` is never valid: the `pattern` rule could not be checked with ECMAScript's meaning. See docs/API.md.",
   "oneOf": [
     {

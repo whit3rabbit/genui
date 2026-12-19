@@ -1,6 +1,6 @@
 # genui-lang
 
-[OpenUI Lang 1.0](https://github.com/thesysdev/openui/blob/main/spec/language.md) for Rust: parse a model's reply as it streams in, check it against your component library, evaluate it, and get a JSON summary tree to draw with your own components. Also generates the system prompt for the library and applies edit-mode patches.
+[OpenUI Lang 1.1](https://github.com/thesysdev/openui/blob/main/spec/language.md) for Rust: parse a model's reply as it streams in, check it against your component library, evaluate it, and get a JSON summary tree to draw with your own components. Also generates the system prompt for the library and applies edit-mode patches.
 
 ```rust
 use genui_lang::{Library, NoHost, Stream};
@@ -20,7 +20,7 @@ let merged = genui_lang::merge(&current, &patch);
 - **No I/O, no threads, `#![forbid(unsafe_code)]`.**
 - **Bounded.** 512 KiB of source, 4096 statements, nesting depth, 200,000 evaluation steps, 10,000 array items, 128 levels of evaluation. A limit gives an error entry, never a hang.
 - **`pattern` rules** run on the `regex` crate (linear time) after an ECMAScript translation. A pattern that could mean something else in JavaScript is `Validation::Unchecked`, never valid.
-- **Custom functions:** implement `Host::call_function`. `NoHost` has none.
+- **Functions:** `StdHost` has the 59 of OpenUI's Intelligent UI library. Implement `Host::call_function` for your own; `NoHost` has none.
 
 Passes all 59 level 1 cases of OpenUI's conformance suite. The prompt is byte-identical to OpenUI lang-core's on its shared fixture.
 

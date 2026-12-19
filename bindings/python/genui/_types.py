@@ -17,7 +17,7 @@ class _LangErrorRequired(TypedDict):
 
 
 class LangError(_LangErrorRequired, total=False):
-    """An entry of `errors` (OpenUI Lang 1.0, section 8.3). Match on `code`; `message` and
+    """An entry of `errors` (OpenUI Lang 1.1, section 8.3). Match on `code`; `message` and
     `hint` are text for the model."""
 
     statementId: str
@@ -26,6 +26,30 @@ class LangError(_LangErrorRequired, total=False):
     hint: str
     # "warning" for an error the page still renders through.
     severity: Literal["warning"]
+
+
+class _DiagnosticRequired(TypedDict):
+    code: Literal[
+        "statement-dropped",
+        "trailing-tokens",
+        "skipped-character",
+        "lost-arguments",
+        "unsupported-syntax",
+        "unknown-prop",
+        "limit-exceeded",
+    ]
+    # "error": the page may show a wrong value. "warning": it is as written.
+    severity: Literal["error", "warning"]
+    # The source text concerned, at most 120 characters.
+    text: str
+    message: str
+
+
+class Diagnostic(_DiagnosticRequired, total=False):
+    """An entry of `diagnostics`: source text the parser dropped or cut without an error."""
+
+    statementId: str
+    hint: str
 
 
 class RenderResult(TypedDict):
@@ -37,6 +61,9 @@ class RenderResult(TypedDict):
     incomplete: bool
     # State values after this render, {"$name": value}.
     state: Dict[str, Json]
+    # Text the parser dropped or cut. Check for severity "error" before trusting the page,
+    # or ask for a repair (`Library.repair_prompt`).
+    diagnostics: List[Diagnostic]
 
 
 class ValidationResult(TypedDict, total=False):

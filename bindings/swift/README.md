@@ -48,7 +48,7 @@ Needs:
 The xcframework is built from this checkout and is not committed, so a package that depends on this one by path must run the script first.
 
 The tests run:
-- the same 46 conformance cases as the TypeScript binding;
+- the same 49 conformance cases as the TypeScript binding;
 - the lang-core prompt fixture, byte for byte;
 - streaming split inside a character;
 - user state and actions;

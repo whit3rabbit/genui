@@ -28,8 +28,7 @@ class GenuiTest {
 
     /**
      * Level 1 program cases (input.oui + expected.json). Streaming, editing and validation
-     * cases are covered by the Rust suite; cases calling the fixture's @Upper need a host
-     * function the C ABI does not offer.
+     * cases are covered by the Rust suite.
      */
     @Test
     fun conformanceProgramCases() {
@@ -42,7 +41,6 @@ class GenuiTest {
                     val input = dir.resolve("input.oui")
                     if (!input.exists() || dir.resolve("patch.oui").exists() || dir.resolve("validation.json").exists()) continue
                     val source = input.readText()
-                    if ("@Upper" in source) continue
                     val expected = JsonValue.parse(dir.resolve("expected.json").readText())
                     val got = lib.render(source)
                     val at = "${area.name}/${dir.name}"
@@ -106,6 +104,31 @@ class GenuiTest {
         // already holds `tools`, so no options is the same input.
         GenuiLibrary(text("prompt/expected-spec.json")).use { lib ->
             assertEquals(text("prompt/expected-prompt.txt"), lib.prompt())
+        }
+    }
+
+    @Test
+    fun envGivesAClockAndAZone() {
+        GenuiLibrary("""{"root": "T", "schema": {"${'$'}defs": {"T": {"properties": {"v": {}}}}, "functions": {"Today": {"params": {"properties": {}}, "returns": {"type": "string"}}}}}""").use { lib ->
+            lib.makeStream().use { s ->
+                s.push("root = T(@Today())")
+                assertEquals("runtime-error", s.finish().errors.single().code)
+                // 21:30 UTC is already the next day at +05:30.
+                s.setEnv("""{"nowMs": 1791581400000, "offsets": [[0, 330]]}""")
+                assertTrue(s.finish().root.toJson().contains("2026-10-10"))
+                genuiError(GenuiException.Code.INVALID_ARGUMENT) { s.setEnv("[]") }
+            }
+        }
+    }
+
+    @Test
+    fun diagnosticsAndRepair() {
+        GenuiLibrary("""{"root": "T", "schema": {"${'$'}defs": {"T": {"properties": {"v": {}}}}}}""").use { lib ->
+            val bad = "root = T(r)\nr = (1 + 2)^3"
+            val d = lib.render(bad).diagnostics.single()
+            assertEquals(listOf("trailing-tokens", "error", "r", "^3"), listOf(d.code, d.severity, d.statementId, d.text))
+            assertTrue(lib.repairPrompt(bad)!!.contains("`r`"))
+            assertEquals(null, lib.repairPrompt("root = T(1)"))
         }
     }
 

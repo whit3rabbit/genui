@@ -77,8 +77,7 @@ func TestABIVersion(t *testing.T) {
 }
 
 // Level 1 program cases (input.oui + expected.json), as the Swift and TypeScript suites run
-// them. Streaming, editing and validation cases are covered by the Rust suite; cases calling
-// the fixture's @Upper need a host function the C ABI does not offer.
+// them. Streaming, editing and validation cases are covered by the Rust suite.
 func TestConformanceProgramCases(t *testing.T) {
 	lib := library(t)
 	base := filepath.Join(fixtures, "1.0")
@@ -96,9 +95,6 @@ func TestConformanceProgramCases(t *testing.T) {
 				continue
 			}
 			src := string(must(os.ReadFile(filepath.Join(dir, "input.oui"))))
-			if strings.Contains(src, "@Upper") {
-				continue
-			}
 			var want struct {
 				Root       any                     `json:"root"`
 				Errors     []struct{ Code string } `json:"errors"`
@@ -202,6 +198,45 @@ func TestPromptIsByteIdenticalToLangCore(t *testing.T) {
 	defer lib.Close()
 	if got, want := must(lib.Prompt("")), text(t, "prompt/expected-prompt.txt"); got != want {
 		t.Fatalf("prompt differs (got %d bytes, want %d)", len(got), len(want))
+	}
+}
+
+func TestDiagnosticsAndRepair(t *testing.T) {
+	lib := must(NewLibrary(`{"root": "T", "schema": {"$defs": {"T": {"properties": {"v": {}}}}}}`))
+	defer lib.Close()
+	bad := "root = T(r)\nr = (1 + 2)^3"
+	d := must(lib.Render(bad, true)).Diagnostics
+	if len(d) != 1 || d[0].Code != "trailing-tokens" || d[0].Severity != "error" || d[0].StatementID != "r" || d[0].Text != "^3" {
+		t.Fatalf("diagnostics %+v", d)
+	}
+	if p := must(lib.RepairPrompt(bad)); !strings.Contains(p, "`r`") {
+		t.Fatalf("repair prompt %q", p)
+	}
+	if p := must(lib.RepairPrompt("root = T(1)")); p != "" {
+		t.Fatalf("nothing to repair, got %q", p)
+	}
+}
+
+func TestEnvGivesAClockAndAZone(t *testing.T) {
+	lib := must(NewLibrary(`{"root": "T", "schema": {"$defs": {"T": {"properties": {"v": {}}}}, "functions": {"Today": {"params": {"properties": {}}, "returns": {"type": "string"}}}}}`))
+	defer lib.Close()
+	s := must(lib.NewStream())
+	defer s.Close()
+	if err := s.Push("root = T(@Today())"); err != nil {
+		t.Fatal(err)
+	}
+	if e := must(s.Finish()).Errors; len(e) != 1 || e[0].Code != "runtime-error" {
+		t.Fatalf("errors %+v", e)
+	}
+	// 21:30 UTC is already the next day at +05:30.
+	if err := s.SetEnv(`{"nowMs": 1791581400000, "offsets": [[0, 330]]}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(s.FinishJSON()); !strings.Contains(got, `"v":"2026-10-10"`) {
+		t.Fatalf("got %s", got)
+	}
+	if err := s.SetEnv("[]"); code(err) != CodeInvalidArgument {
+		t.Fatalf("got %v", err)
 	}
 }
 

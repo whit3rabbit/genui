@@ -21,12 +21,15 @@ internal object Native {
     @JvmStatic external fun prompt(lib: Long, options: ByteArray?, out: Array<ByteArray?>): Int
     @JvmStatic external fun render(lib: Long, text: ByteArray, isFinal: Boolean, out: Array<ByteArray?>): Int
 
+    @JvmStatic external fun repairPrompt(lib: Long, text: ByteArray, out: Array<ByteArray?>): Int
+
     @JvmStatic external fun streamNew(lib: Long, out: LongArray): Int
     @JvmStatic external fun streamFree(stream: Long)
     @JvmStatic external fun streamPush(stream: Long, chunk: ByteArray): Int
     @JvmStatic external fun streamRender(stream: Long, out: Array<ByteArray?>): Int
     @JvmStatic external fun streamFinish(stream: Long, out: Array<ByteArray?>): Int
     @JvmStatic external fun streamSetState(stream: Long, name: ByteArray, value: ByteArray): Int
+    @JvmStatic external fun streamSetEnv(stream: Long, env: ByteArray): Int
     @JvmStatic external fun streamToolCalls(stream: Long, out: Array<ByteArray?>): Int
     @JvmStatic external fun streamToolResult(
         stream: Long, id: Long, result: ByteArray?, error: ByteArray?, out: Array<ByteArray?>,
