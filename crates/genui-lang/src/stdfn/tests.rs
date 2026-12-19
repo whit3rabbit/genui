@@ -51,18 +51,20 @@ fn plain(v: &Json) -> Json {
 
 /// Equal but for the order of keys (JavaScript moves keys such as "2026" to the front) and the
 /// last digits of a number: `serde_json` reads the recording itself only to about one unit in
-/// the last place, and `powf` is not V8's.
-fn equal(a: &Json, b: &Json) -> bool {
+/// the last place, and `powf` is not V8's, nor the same on macOS and Linux.
+fn equal(a: &Json, b: &Json, tolerance: f64) -> bool {
     match (a, b) {
         (Json::Number(a), Json::Number(b)) => {
             let (a, b) = (a.as_f64().unwrap_or(0.0), b.as_f64().unwrap_or(0.0));
-            a == b || (a - b).abs() <= a.abs() * 1e-13
+            a == b || (a - b).abs() <= a.abs() * tolerance
         }
         (Json::Array(a), Json::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| equal(a, b))
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| equal(a, b, tolerance))
         }
         (Json::Object(a), Json::Object(b)) => {
-            a.len() == b.len() && a.iter().all(|(k, a)| b.get(k).is_some_and(|b| equal(a, b)))
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(k, a)| b.get(k).is_some_and(|b| equal(a, b, tolerance)))
         }
         _ => a == b,
     }
@@ -144,7 +146,10 @@ fn recorded_calls() {
         }
         let failing =
             c["errors"].as_array().is_some_and(|e| !e.is_empty()) || c.get("parseErrors").is_some();
-        if !equal(&got, &want) || failing == r.errors.is_empty() {
+        // `@Payment` subtracts a power from 1, so at a low rate one unit in the
+        // last place of `powf` grows to 1.2e-13 of the answer.
+        let tolerance = if name == "Payment" { 1e-12 } else { 1e-13 };
+        if !equal(&got, &want, tolerance) || failing == r.errors.is_empty() {
             let source = c["source"].as_str().unwrap();
             // The original lets a boolean or a list through as a date or as text.
             let typed = r
