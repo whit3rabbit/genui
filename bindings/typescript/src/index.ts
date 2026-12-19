@@ -10,6 +10,7 @@
 
 import type {
   Dispatch,
+  Env,
   Json,
   LibrarySpec,
   PromptOptions,
@@ -21,7 +22,7 @@ import type {
 export * from "./types.ts";
 
 /** Must equal GENUI_ABI_VERSION in genui.h. */
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 
 export const ErrorCode = {
   invalidArgument: 1,
@@ -52,12 +53,14 @@ interface Exports {
   genui_library_free(lib: number): void;
   genui_prompt(lib: number, options: number, out: number): number;
   genui_render(lib: number, text: number, isFinal: number, out: number): number;
+  genui_repair_prompt(lib: number, text: number, out: number): number;
   genui_stream_new(lib: number, out: number): number;
   genui_stream_free(s: number): void;
   genui_stream_push(s: number, bytes: number, len: number): number;
   genui_stream_render(s: number, out: number): number;
   genui_stream_finish(s: number, out: number): number;
   genui_stream_set_state(s: number, name: number, value: number): number;
+  genui_stream_set_env(s: number, env: number): number;
   genui_stream_tool_calls(s: number, out: number): number;
   // uint64_t is a wasm i64: a BigInt in JavaScript.
   genui_stream_tool_result(s: number, id: bigint, result: number, error: number, out: number): number;
@@ -73,6 +76,28 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 /** The compiled module or its bytes (`genui_ffi.wasm`). */
+/** This device's clock and time zone, with a new seed, for `Stream.setEnv`. The zone's changes
+ * are looked up for a century each way, which takes some milliseconds: keep the result and
+ * spread it with a new `nowMs` and `seed` for later streams. */
+export function localEnv(now: Date = new Date()): Required<Env> {
+  const week = 7 * 86_400_000;
+  const east = (ms: number) => 0 - new Date(ms).getTimezoneOffset();
+  const start = now.getTime() - 100 * 52 * week;
+  const offsets: [number, number][] = [[start, east(start)]];
+  for (let t = start; t < now.getTime() + 100 * 52 * week; t += week) {
+    if (east(t) === east(t + week)) continue;
+    // Zones change on a whole second.
+    let [lo, hi] = [Math.floor(t / 1000), Math.floor((t + week) / 1000)];
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (east(mid * 1000) === east(t)) lo = mid;
+      else hi = mid;
+    }
+    offsets.push([hi * 1000, east(hi * 1000)]);
+  }
+  return { nowMs: now.getTime(), offsets, seed: Math.floor(Math.random() * 2 ** 53) };
+}
+
 export type WasmSource = WebAssembly.Module | BufferSource;
 
 /** Instantiates the module. Each call gives an independent instance with its own memory. */
@@ -291,6 +316,18 @@ export class Library extends Handle {
     });
   }
 
+  /** The next user message for a model whose finished reply has problems, or null when there
+   * is nothing to repair. Apply the answer with `genui.merge`; when the message asks for the
+   * whole program, the answer replaces `text`. */
+  repairPrompt(text: string): string | null {
+    const core = this.core;
+    return core.run((t) => {
+      const out = core.slot(t);
+      core.check(core.x.genui_repair_prompt(this.handle, core.cstr(t, text, "text"), out));
+      return core.takeString(out) || null;
+    });
+  }
+
   /** Renders a whole reply. `isFinal` false: the reply is still streaming, so an
    * unfinished last statement is not an error. */
   render(text: string, isFinal = true): RenderResult {
@@ -350,6 +387,18 @@ export class Stream extends Handle {
           core.cstr(t, name, "name"),
           core.cstr(t, JSON.stringify(value), "value"),
         ),
+      );
+    });
+  }
+
+  /** The clock, time zone and random seed the built-in functions (`@Today`, `@FormatDate`,
+   * `@Random`, ...) need; `localEnv()` makes one. Replaces the last one; the next render uses
+   * it. */
+  setEnv(env: Env): void {
+    const core = this.core;
+    core.run((t) => {
+      core.check(
+        core.x.genui_stream_set_env(this.handle, core.cstr(t, JSON.stringify(env), "env")),
       );
     });
   }

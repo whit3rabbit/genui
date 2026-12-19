@@ -1,5 +1,5 @@
 /*
- * genui.h -- C ABI over genui-lang (OpenUI Lang 1.0), for native hosts such as Swift.
+ * genui.h -- C ABI over genui-lang (OpenUI Lang 1.1), for native hosts such as Swift.
  *
  * Hand-written. tests/abi.rs checks that every exported function is declared here and
  * that GENUI_ABI_VERSION matches the library; tests/c/smoke.c compiles against it.
@@ -39,7 +39,7 @@
 
 /* Compare with genui_abi_version() once at startup. Bumped when a meaning or a JSON
  * shape changes; a new function alone does not bump it. */
-#define GENUI_ABI_VERSION 1
+#define GENUI_ABI_VERSION 2
 
 #define GENUI_OK 0
 /* A null pointer, text that is not UTF-8, or a value outside its allowed set. */
@@ -82,8 +82,18 @@ void genui_library_free(GenuiLibrary *lib);
 int genui_prompt(const GenuiLibrary *lib, const char *options_json, char **out);
 
 /* Parses and renders a whole reply at once. is_final is false while it is still
- * streaming (an unfinished last statement is then not an error). */
+ * streaming (an unfinished last statement is then not an error).
+ *
+ * The result's `diagnostics` list source text the parser dropped or cut without an error:
+ * `(1 + 2)^3` renders 3. An entry with severity "error" means the page may show a wrong
+ * value: do not trust it, or repair it. */
 int genui_render(const GenuiLibrary *lib, const char *text, bool is_final, char **out);
+
+/* The next user message for a model whose finished reply has problems (errors, diagnostics,
+ * undefined names), or "" when there is none. Apply the model's answer with genui_merge;
+ * when nothing in text could be used the message asks for the whole program, and the answer
+ * replaces it. Ask once or twice, not in a loop: a small model may never get it right. */
+int genui_repair_prompt(const GenuiLibrary *lib, const char *text, char **out);
 
 /* A streamed reply. Push bytes as they arrive (a UTF-8 sequence may be split across
  * pushes), render whenever the UI wants a frame, finish when the reply ends. Each render
@@ -98,6 +108,20 @@ int genui_stream_finish(GenuiStream *stream, char **out);
 /* User input: name is a state name with its `$` ("$sel"), value_json any JSON. The next
  * render uses it, and the program's defaults never overwrite it. */
 int genui_stream_set_state(GenuiStream *stream, const char *name, const char *value_json);
+
+/* THE BUILT-IN FUNCTIONS. genui implements the 59 functions of OpenUI's Intelligent UI library
+ * (@Append, @GroupBy, @Format, @FormatDate, ...) for any library spec that declares them under
+ * schema.functions. A declared function it does not know is an error when called.
+ *
+ * genui has no clock, time zone or randomness, so the host passes them, as
+ * {"nowMs": n, "offsets": [[fromMs, minutes], ...], "seed": n}, each key optional:
+ *   nowMs    the current time in milliseconds since 1970 UTC, for @Now and @Today
+ *   offsets  the user's zone: each offset, in minutes east of UTC, holds from fromMs until the
+ *            next one, and the first also before it; oldest first, at most 1000
+ *   seed     for @Random, @Pick and @Shuffle: values stay the same until an action runs
+ * A function that needs a missing one gives null and a runtime-error, as do all of them in
+ * genui_render, which has no environment. Each call replaces the whole environment. */
+int genui_stream_set_env(GenuiStream *stream, const char *env_json);
 
 /* THE RUNTIME (sections 5.3 and 6). No I/O here either: the host makes every tool call.
  *

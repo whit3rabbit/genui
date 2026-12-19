@@ -4,11 +4,9 @@
 //! Punctuation sorts before digits, and digits before letters. Scripts other than Latin fall
 //! back to code point order at the primary level.
 
-#[cfg(test)]
 use std::cmp::Ordering;
 
-/// One comparison, for the tests; `@Sort` builds each [`SortKey`] once instead.
-#[cfg(test)]
+/// One comparison; `@Sort` builds each [`SortKey`] once instead.
 pub fn compare(a: &str, b: &str) -> Ordering {
     SortKey::new(a).cmp(&SortKey::new(b))
 }

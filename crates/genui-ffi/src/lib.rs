@@ -19,8 +19,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use genui_lang::{
-    merge, system_prompt, validate, Dispatch, Library, NoHost, Rendered, StateStore, Stream,
-    Validation, Value, MAX_SOURCE_BYTES,
+    merge, repair_prompt, system_prompt, validate, Dispatch, Env, Library, Rendered, StateStore,
+    StdHost, Stream, Validation, Value, MAX_SOURCE_BYTES,
 };
 use serde_json::Value as Json;
 
@@ -29,7 +29,7 @@ use serde_json::Value as Json;
 mod wasm;
 
 /// Must equal `GENUI_ABI_VERSION` in `include/genui.h` (checked by a test).
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 pub const GENUI_OK: c_int = 0;
 /// A null pointer, text that is not UTF-8, or a value outside its allowed set.
@@ -134,6 +134,8 @@ struct LibInner {
 pub struct GenuiStream {
     lib: Arc<LibInner>,
     stream: Stream,
+    /// The Intelligent UI functions, with the clock and zone from `genui_stream_set_env`.
+    host: StdHost,
     /// The start of a UTF-8 sequence split across pushes (at most 3 bytes).
     pending: Vec<u8>,
 }
@@ -257,8 +259,34 @@ pub unsafe extern "C" fn genui_render(
     guard(|| {
         let lib = lib_ref(lib)?;
         let text = required(text, "text")?;
-        let (r, state) = genui_lang::render(text, &lib.inner.lib, is_final, &NoHost);
+        let (r, state) = genui_lang::render(text, &lib.inner.lib, is_final, &StdHost::default());
         emit(&render_json(&r, &state), out)
+    })
+}
+
+/// The next user message for a model whose finished reply has problems, or an empty string
+/// when there is nothing to repair.
+///
+/// # Safety
+/// `lib` is a live handle, `text` a C string, `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn genui_repair_prompt(
+    lib: *const GenuiLibrary,
+    text: *const c_char,
+    out: *mut *mut c_char,
+) -> c_int {
+    guard(|| {
+        let lib = lib_ref(lib)?;
+        let text = required(text, "text")?;
+        // Any clock and seed will do: only what fails matters, and without them a correct
+        // `@Today()` would be reported to the model as its mistake.
+        let host = StdHost::new(Env {
+            now_ms: Some(0.0),
+            offsets: vec![(0.0, 0.0)],
+            seed: Some(0),
+        });
+        let p = repair_prompt(text, &lib.inner.lib, &host).unwrap_or_default();
+        emit(&p, out)
     })
 }
 
@@ -277,6 +305,7 @@ pub unsafe extern "C" fn genui_stream_new(
         let s = GenuiStream {
             lib: Arc::clone(&lib.inner),
             stream: Stream::new(),
+            host: StdHost::default(),
             pending: Vec::new(),
         };
         *out = Box::into_raw(Box::new(s));
@@ -366,7 +395,7 @@ pub unsafe extern "C" fn genui_stream_push(
 pub unsafe extern "C" fn genui_stream_render(s: *mut GenuiStream, out: *mut *mut c_char) -> c_int {
     guard(|| {
         let s = stream_mut(s)?;
-        let r = s.stream.render(&s.lib.lib, &NoHost);
+        let r = s.stream.render(&s.lib.lib, &s.host);
         emit(&render_json(&r, s.stream.state()), out)
     })
 }
@@ -382,7 +411,7 @@ pub unsafe extern "C" fn genui_stream_finish(s: *mut GenuiStream, out: *mut *mut
         if !s.pending.is_empty() {
             return Err(invalid("the stream ended inside a UTF-8 sequence"));
         }
-        let r = s.stream.finish(&s.lib.lib, &NoHost);
+        let r = s.stream.finish(&s.lib.lib, &s.host);
         emit(&render_json(&r, s.stream.state()), out)
     })
 }
@@ -418,6 +447,27 @@ pub unsafe extern "C" fn genui_stream_set_state(
     })
 }
 
+/// What the app knows and genui does not: `{"nowMs", "offsets", "seed"}`, each optional.
+/// Replaces the whole environment; the next render uses it. It survives a new reply.
+///
+/// # Safety
+/// `s` is a live stream handle; `env_json` a C string.
+#[no_mangle]
+pub unsafe extern "C" fn genui_stream_set_env(
+    s: *mut GenuiStream,
+    env_json: *const c_char,
+) -> c_int {
+    guard(|| {
+        let s = stream_mut(s)?;
+        if env_json.is_null() {
+            return Err(invalid("env_json must not be null"));
+        }
+        let env = Env::from_json(&json_arg(env_json, "env_json")?).map_err(invalid)?;
+        s.host.set_env(env);
+        Ok(())
+    })
+}
+
 /// Borrows an optional C string: null is `None`.
 ///
 /// # Safety
@@ -446,7 +496,7 @@ pub unsafe extern "C" fn genui_stream_tool_calls(
 ) -> c_int {
     guard(|| {
         let s = stream_mut(s)?;
-        let calls = s.stream.tool_calls(&s.lib.lib, &NoHost);
+        let calls = s.stream.tool_calls(&s.lib.lib, &s.host);
         let v = serde_json::json!({ "calls": calls, "queries": s.stream.query_status() });
         emit(&v.to_string(), out)
     })
@@ -475,7 +525,7 @@ pub unsafe extern "C" fn genui_stream_tool_result(
         if out.is_null() {
             return Err(invalid("out must not be null"));
         }
-        let d = s.stream.tool_result(&s.lib.lib, &NoHost, id, result);
+        let d = s.stream.tool_result(&s.lib.lib, &s.host, id, result);
         emit(&dispatch_json(&d), out)
     })
 }
@@ -505,7 +555,7 @@ pub unsafe extern "C" fn genui_stream_dispatch(
         }
         let d = s
             .stream
-            .dispatch(&s.lib.lib, &NoHost, pointer, form, label)
+            .dispatch(&s.lib.lib, &s.host, pointer, form, label)
             .map_err(invalid)?;
         emit(&dispatch_json(&d), out)
     })

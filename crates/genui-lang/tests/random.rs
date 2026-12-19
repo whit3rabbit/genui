@@ -8,7 +8,11 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use genui_lang::{merge, prepare, serialize, Document, Library, NoHost, Stream, ToolCall, Value};
+use genui_lang::diagnostics::MAX_DIAGNOSTICS;
+use genui_lang::{
+    merge, prepare, render, repair_prompt, serialize, Document, Env, Library, NoHost, StdHost,
+    Stream, ToolCall, Value,
+};
 
 /// xorshift64*: deterministic and dependency-free.
 struct Rng(u64);
@@ -176,6 +180,10 @@ fn check(lib: &Library, text: &str, case: usize) {
     let done = s.finish(lib, &NoHost);
     runtime(lib, &mut s, &done.root);
     let _ = merge(text, "root = Card(\"x\")\nb = null");
+    let batch = render(text, lib, true, &NoHost).0;
+    assert_eq!(done.diagnostics, batch.diagnostics, "streamed differs");
+    assert!(batch.diagnostics.len() <= MAX_DIAGNOSTICS);
+    let _ = repair_prompt(text, lib, &NoHost);
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "case {case} took {:?}: {text:?}",
@@ -280,5 +288,279 @@ fn random_programs_never_panic_or_hang() {
                 .unwrap_or_default();
             panic!("case {case} failed: {msg}\ninput: {text:?}");
         }
+    }
+}
+
+/// Arguments for the Intelligent UI functions: plausible ones, and the far ends of each type.
+const ARGS: &[&str] = &[
+    "0",
+    "1",
+    "-1",
+    "2.5",
+    "7",
+    "500",
+    "-0.0001",
+    "10000",
+    "1e9",
+    "-1e9",
+    "8640000000000000",
+    "-8640000000000000",
+    "1791581400000",
+    "1.7976931348623157e308",
+    "5e-324",
+    "-1e999",
+    "1e999",
+    "(0 / 0)",
+    "null",
+    "true",
+    r#""""#,
+    r#""x""#,
+    r#"",""#,
+    r#""key""#,
+    r#""a.b""#,
+    r#""0""#,
+    "\"\u{1F600}e\u{301}\"",
+    r#""2026-10-09""#,
+    r#""0000-01-01""#,
+    r#""9999-12-31""#,
+    r#""-271821-04-20T00:00:00Z""#,
+    r#""+275760-09-13""#,
+    r#""2026-02-30T23:59:59+14:00""#,
+    r#""Fri, 09 Oct 2026 21:30:00 GMT""#,
+    r#""1/2/é""#,
+    r#""day""#,
+    r#""week""#,
+    r#""month""#,
+    r#""year""#,
+    r#""currency""#,
+    r#""compact""#,
+    r#""percent""#,
+    r#""iso""#,
+    r#""datetime""#,
+    r#""avg""#,
+    r#""max""#,
+    r##""#1f2""##,
+    r##""#é1234""##,
+    r#""c""#,
+    r#""km/h""#,
+    "[]",
+    r#"[1, 2, 2, "2", null]"#,
+    "[[1, [2]], {a: {b: 1}}]",
+    r#"[{key: "x", a: {b: 3}}, {key: 1}, {a: 2}]"#,
+    r#"["2026-10-09", 0, 8640000000000000, "bad"]"#,
+    "[1e308, -1e308]",
+    "big",
+    "rows",
+    "{a: 1}",
+];
+
+#[test]
+fn random_library_calls_never_panic_or_hang() {
+    let cases = std::env::var("GENUI_RANDOM_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000);
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/libraries/intelligent-ui.json");
+    let mut spec: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    spec["schema"]["$defs"]["Probe"] = serde_json::json!({"properties": {"value": {}}});
+    spec["schema"]["properties"]["Probe"] = serde_json::json!({"$ref": "#/$defs/Probe"});
+    // Any argument reaches any parameter, as with a library looser than upstream's.
+    let functions = spec["schema"]["functions"].as_object_mut().unwrap();
+    let mut arity = Vec::new();
+    for (name, f) in functions.iter_mut() {
+        let props = f["params"]["properties"].as_object_mut().unwrap();
+        arity.push((name.clone(), props.len()));
+        props.values_mut().for_each(|p| *p = serde_json::json!({}));
+        f["returns"] = serde_json::json!({});
+    }
+    let lib = Library::from_value(&spec).unwrap();
+    let env = Env::from_json(&serde_json::json!({
+        "nowMs": 1791581400000u64, "seed": 9,
+        "offsets": [[-5e15, -913.5], [0, 840], [1.7e12, -720], [1.8e12, 630]],
+    }))
+    .unwrap();
+    for case in 0..cases {
+        let mut rng = Rng(0xD1B5_4A32_D192_ED03 ^ (case as u64 + 1));
+        let mut text = String::from(
+            "big = @Range(0, 10000)\nrows = @Each(@Range(0, 300), \"i\", {key: i, a: {b: i % 7}})\n",
+        );
+        let calls = 1 + rng.below(3);
+        for c in 0..calls {
+            let (name, n) = rng.pick(&arity).clone();
+            let args: Vec<String> = (0..n)
+                .map(|_| match rng.below(8) {
+                    // The result of an earlier call.
+                    0 if c > 0 => format!("r{}", c - 1),
+                    _ => rng.pick(ARGS).to_string(),
+                })
+                .collect();
+            text += &format!("r{c} = @{name}({})\n", args.join(", "));
+        }
+        text += &format!("root = Probe([r{}])", calls - 1);
+        let started = Instant::now();
+        let result = std::panic::catch_unwind(|| {
+            let host = StdHost::new(env.clone());
+            let mut s = Stream::new();
+            s.push(&text);
+            let first = s.finish(&lib, &host);
+            let size = first.root.to_string().len();
+            assert!(size < 64 << 20, "{size} bytes");
+            assert_eq!(first.root, s.finish(&lib, &host).root, "two renders differ");
+        });
+        assert!(result.is_ok(), "case {case}: {text}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "case {case} took {:?}: {text}",
+            started.elapsed()
+        );
+    }
+}
+
+const JSX_TOKENS: &[&str] = &[
+    "<box>",
+    "</box>",
+    "<text>",
+    "</text>",
+    "<title size=\"xl\">",
+    "</title>",
+    "<slider value={n} onChange={setN} min={1} max={9}/>",
+    "<button onClick={",
+    "}>Go</button>",
+    "<",
+    "/>",
+    ">",
+    " a=",
+    "\"",
+    "'",
+    "`",
+    "${",
+    "{",
+    "}",
+    "{@body ",
+    "const [n, setN] = useState(1)",
+    "const f = (x) => ",
+    "const xs = [1, 2, 3]",
+    "{#each xs as x, i}",
+    "{/each}",
+    "{#if n > 1}",
+    "{:else}",
+    "{:else if n}",
+    "{/if}",
+    "() => ",
+    "x => ",
+    "setN(n + 1)",
+    "f(n)",
+    "xs.map(",
+    ".filter(x => x > 1)",
+    ".reduce((a, b) => a + b, 0)",
+    ".length",
+    "...xs",
+    "return ",
+    "if (n) ",
+    "; ",
+    "(",
+    ")",
+    "[",
+    "]",
+    ", ",
+    ": ",
+    " ? ",
+    " === ",
+    " ?? ",
+    " ** ",
+    " - ",
+    "?.",
+    "null",
+    "n",
+    "x",
+    "42",
+    "\n",
+    "\n\n",
+    "# Plan ",
+    "&lt;",
+    "\\u{1F600}",
+    "\u{1F600}",
+    "é",
+    "<!-- ",
+    "-->",
+    "/* ",
+    "// ",
+];
+
+/// JSX pages: the same promises as `check`, and streaming gives what a batch render gives.
+#[test]
+fn random_jsx_never_panics_or_hangs() {
+    let cases: usize = std::env::var("GENUI_RANDOM_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000);
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/libraries/intelligent-ui.json");
+    let spec = fs::read_to_string(path).unwrap();
+    let lib = Library::from_json(&spec.replacen('{', "{\"format\":\"jsx\",", 1)).unwrap();
+    // The pages the JSX tests render are good starting points.
+    let tests = include_str!("jsx.rs");
+    let pages: Vec<&str> = tests
+        .split("r#\"")
+        .skip(1)
+        .filter_map(|t| t.split("\"#").next())
+        .filter(|t| !t.starts_with("root =") && !t.starts_with("$"))
+        .collect();
+    assert!(pages.len() > 5);
+    for case in 0..cases {
+        let mut rng = Rng(0xA24B_AED4_963E_E407 ^ (case as u64 + 1));
+        let text = if case % 2 == 0 {
+            let mut s: Vec<char> = rng.pick(&pages).chars().collect();
+            for _ in 0..1 + rng.below(4) {
+                let at = rng.below(s.len() + 1);
+                let end = (at + rng.below(30)).min(s.len());
+                match rng.below(3) {
+                    0 => {
+                        let ins: Vec<char> = rng.pick(JSX_TOKENS).chars().collect();
+                        s.splice(at..at, ins);
+                    }
+                    1 => {
+                        s.drain(at..end);
+                    }
+                    _ => {
+                        let dup: Vec<char> = s[at..end].to_vec();
+                        s.splice(at..at, dup);
+                    }
+                }
+            }
+            s.into_iter().collect()
+        } else {
+            (0..rng.below(50))
+                .map(|_| *rng.pick(JSX_TOKENS))
+                .collect::<String>()
+        };
+        let started = Instant::now();
+        let result = std::panic::catch_unwind(|| {
+            let host = StdHost::default();
+            let mut s = Stream::new();
+            let mid = text.char_indices().nth(text.chars().count() / 2);
+            let (a, b) = text.split_at(mid.map_or(0, |(i, _)| i));
+            s.push(a);
+            s.render(&lib, &host);
+            s.push(b);
+            let done = s.finish(&lib, &host);
+            let batch = render(&text, &lib, true, &host).0;
+            assert_eq!(done.root, batch.root);
+            assert_eq!(done.diagnostics, batch.diagnostics);
+            assert!(batch.diagnostics.len() <= MAX_DIAGNOSTICS);
+            // Names the lowering makes up stay inside.
+            let shown = serde_json::to_string(&batch.unresolved).unwrap();
+            assert!(!shown.contains('#'), "{shown}");
+            let _ = repair_prompt(&text, &lib, &host);
+            runtime(&lib, &mut s, &done.root);
+        });
+        assert!(result.is_ok(), "case {case}: {text:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "case {case} took {:?}: {text:?}",
+            started.elapsed()
+        );
     }
 }

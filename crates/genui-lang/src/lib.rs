@@ -1,4 +1,4 @@
-//! OpenUI Lang 1.0 for Rust: parse a model's reply, check it against a component library,
+//! OpenUI Lang 1.1 for Rust: parse a model's reply, check it against a component library,
 //! evaluate it, and hand the host a summary tree to draw.
 //!
 //! The crate does no I/O, starts no threads, and never makes a tool call: actions come back
@@ -22,9 +22,11 @@
 
 mod analyze;
 mod collate;
+pub mod diagnostics;
 pub mod document;
 pub mod error;
 pub mod eval;
+pub mod jsx;
 pub mod lexer;
 pub mod library;
 mod merge;
@@ -32,21 +34,27 @@ pub mod number;
 pub mod parser;
 mod prepare;
 pub mod prompt;
+mod repair;
 pub mod rules;
 mod runtime;
 mod serialize;
+pub mod stdfn;
 pub mod value;
 
+pub use diagnostics::Diagnostic;
 pub use document::{Document, Kind, Rendered, Statement, MAX_SOURCE_BYTES, MAX_STATEMENTS};
 pub use error::OpenUIError;
 pub use eval::{Host, NoHost, ToolResults};
+pub use jsx::Format;
 pub use library::{Library, LibraryError};
 pub use merge::merge;
 pub use prepare::prepare;
 pub use prompt::{system_prompt, PromptSpec};
+pub use repair::repair_prompt;
 pub use rules::{validate, Validation};
 pub use runtime::{Dispatch, ToolCall};
 pub use serialize::serialize;
+pub use stdfn::{Env, StdHost};
 pub use value::{Element, Step, Value};
 
 /// The state store: `$name` to value, scoped to one rendered program (section 5.1).

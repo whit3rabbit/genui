@@ -47,6 +47,7 @@ The module is not published, and fetching it with `go get` would not bring the a
 | `s.Push(string)`, `s.PushBytes([]byte)` | `genui_stream_push` |
 | `s.Render()`, `s.RenderJSON()`, `s.Finish()`, `s.FinishJSON()` | `genui_stream_render`, `genui_stream_finish` |
 | `s.SetState(name, valueJSON)` | `genui_stream_set_state` |
+| `s.SetEnv(envJSON)` | `genui_stream_set_env` ([clock, zone, seed](API.md#built-in-library-functions)) |
 | `s.ToolCalls() (*ToolCalls, error)` | `genui_stream_tool_calls` |
 | `s.ToolResult(id, resultJSON)`, `s.ToolError(id, message)` | `genui_stream_tool_result` |
 | `s.Dispatch(pointer, form)`, `s.DispatchLabel(label, form)` | `genui_stream_dispatch` (pointer NULL for `DispatchLabel`) |
@@ -76,7 +77,7 @@ Values decode the way `encoding/json` decodes into `any`: objects are `map[strin
 
 `genui_test.go` (11 tests) reads the fixtures from `crates/genui-lang/tests/fixtures` by relative path, so it runs only inside the checkout:
 - the ABI version matches the header;
-- the Level 1 program cases without a patch, validation rules or `@Upper` (46 run; the test requires 30);
+- the Level 1 program cases without a patch or validation rules (49 run; the test requires 30);
 - the prompt equals lang-core's, byte for byte;
 - a stream split inside a character equals a batch render;
 - user state survives a re-parse, and actions come back as data;

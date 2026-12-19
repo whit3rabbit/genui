@@ -5,6 +5,10 @@ use crate::number::number_to_string;
 
 /// Nesting limit for expressions. Deeper input fails to parse instead of overflowing the stack.
 pub const MAX_DEPTH: usize = 96;
+/// Height limit for the tree, which `a + 1 + 1 ...` and `a.b.c ...` grow without nesting: each
+/// operator goes on top of the last, and every later walk (even freeing it) recurses.
+/// Evaluation stops at 128 levels, so nothing past this would show a value.
+pub(crate) const MAX_HEIGHT: usize = 512;
 
 /// Names that are built-in functions or actions. `Count(x)` without `@` is the reference
 /// `Count`, with its arguments lost (section 1.5).
@@ -64,6 +68,8 @@ pub enum Expr {
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// What a JSX page can say and OpenUI Lang cannot (`jsx.rs`). This parser never makes one.
+    Js(crate::jsx::JsOp, Vec<Expr>),
 }
 
 /// One statement as found in the token stream.
@@ -200,25 +206,61 @@ pub fn parse_statement(raw: &RawStatement) -> Option<(String, Expr)> {
 /// (`Err(Some(name))`) apart from one that does not parse (`Err(None)`), so the first can
 /// be reported instead of vanishing.
 pub fn parse_statement_checked(raw: &RawStatement) -> Result<(String, Expr), Option<String>> {
+    parse_statement_noted(raw).result
+}
+
+/// A parsed statement, plus what the grammar made the parser ignore (`diagnostics.rs`).
+pub(crate) struct Noted {
+    pub result: Result<(String, Expr), Option<String>>,
+    /// Calls the grammar does not have, as in `foo(x)` or `a.b(x)`: their arguments are lost.
+    pub lost: Vec<LostCall>,
+    /// Index in `RawStatement::tokens` of the first token after the expression.
+    pub rest: usize,
+}
+
+/// Indices in `RawStatement::tokens`.
+pub(crate) struct LostCall {
+    pub start: usize,
+    pub paren: usize,
+    /// One past the closing bracket.
+    pub end: usize,
+}
+
+/// Past this many, more entries could not be shown (`diagnostics::MAX_DIAGNOSTICS`).
+const MAX_LOST: usize = 64;
+
+pub(crate) fn parse_statement_noted(raw: &RawStatement) -> Noted {
     let toks = &raw.tokens;
     let name = match toks.first().map(|t| &t.tok) {
-        Some(Tok::Ident(n)) | Some(Tok::Type(n)) | Some(Tok::State(n)) => n.clone(),
-        _ => return Err(None),
+        Some(Tok::Ident(n)) | Some(Tok::Type(n)) | Some(Tok::State(n)) => Some(n.clone()),
+        _ => None,
     };
-    if toks.get(1).map(|t| &t.tok) != Some(&Tok::Eq) {
-        return Err(None);
-    }
+    let (Some(name), Some(Tok::Eq)) = (name, toks.get(1).map(|t| &t.tok)) else {
+        return Noted {
+            result: Err(None),
+            lost: Vec::new(),
+            rest: 0,
+        };
+    };
     let mut p = Parser {
-        toks: &toks[2..],
-        pos: 0,
+        toks,
+        pos: 2,
         depth: 0,
+        height: 0,
         too_deep: false,
+        lost: Vec::new(),
     };
-    match p.expr() {
-        // Trailing tokens after a complete expression are implementation-defined: ignored.
+    let result = match p.expr() {
+        // Trailing tokens after a complete expression are implementation-defined: ignored,
+        // and reported as a diagnostic.
         Some(expr) => Ok((name, expr)),
         None if p.too_deep => Err(Some(name)),
         None => Err(None),
+    };
+    Noted {
+        result,
+        rest: p.pos.min(toks.len()),
+        lost: p.lost,
     }
 }
 
@@ -226,8 +268,11 @@ struct Parser<'a> {
     toks: &'a [Token],
     pos: usize,
     depth: usize,
-    /// The parse failed because of `MAX_DEPTH`, not a syntax error.
+    /// At least the height of the tree built so far by the innermost `expr`.
+    height: usize,
+    /// The parse failed because of `MAX_DEPTH` or `MAX_HEIGHT`, not a syntax error.
     too_deep: bool,
+    lost: Vec<LostCall>,
 }
 
 impl Parser<'_> {
@@ -261,9 +306,18 @@ impl Parser<'_> {
             self.too_deep = true;
             return None;
         }
+        let outside = std::mem::replace(&mut self.height, 0);
         let e = self.ternary();
+        self.height = outside.max(self.height + 1);
         self.depth -= 1;
         e
+    }
+
+    /// One more node on top of the tree. `None` when that makes it too tall.
+    fn grow(&mut self) -> Option<()> {
+        self.height += 1;
+        self.too_deep |= self.height > MAX_HEIGHT;
+        (!self.too_deep).then_some(())
     }
 
     fn ternary(&mut self) -> Option<Expr> {
@@ -309,6 +363,7 @@ impl Parser<'_> {
             };
             self.pos += 1;
             let right = self.binary(level + 1)?;
+            self.grow()?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
     }
@@ -331,10 +386,12 @@ impl Parser<'_> {
     }
 
     fn postfix(&mut self) -> Option<Expr> {
+        let start = self.pos;
         let mut e = self.primary()?;
         loop {
             if self.eat(&Tok::Dot) {
                 let field = key_of(&self.bump()?)?;
+                self.grow()?;
                 e = Expr::Member(Box::new(e), field);
             } else if self.peek() == Some(&Tok::LBrack) {
                 self.pos += 1;
@@ -342,11 +399,32 @@ impl Parser<'_> {
                 if !self.close(&Tok::RBrack) {
                     return None;
                 }
+                self.grow()?;
                 e = Expr::Index(Box::new(e), Box::new(idx));
             } else {
+                // `a.b(x)`: no method calls. The `(` stays where it is (inside a list it
+                // starts the next element); only the diagnostic is new.
+                if self
+                    .toks
+                    .get(self.pos)
+                    .is_some_and(|t| t.tok == Tok::LParen && self.toks[self.pos - 1].end == t.start)
+                {
+                    self.note_lost(start);
+                }
                 return Some(e);
             }
         }
+    }
+
+    /// Records the `( ... )` group at `pos` as lost. `start` is where its callee begins.
+    fn note_lost(&mut self, start: usize) {
+        if self.lost.len() >= MAX_LOST {
+            return;
+        }
+        let paren = self.pos;
+        self.skip_group();
+        let end = std::mem::replace(&mut self.pos, paren);
+        self.lost.push(LostCall { start, paren, end });
     }
 
     fn primary(&mut self) -> Option<Expr> {
@@ -374,7 +452,7 @@ impl Parser<'_> {
             }
             Tok::Ident(name) => {
                 // `foo(x)` is not a call: the reference stays, the arguments are lost.
-                self.skip_group();
+                self.lose_group();
                 Some(Expr::Ref(name))
             }
             Tok::Type(name) => {
@@ -384,7 +462,7 @@ impl Parser<'_> {
                 if BUILTIN_FUNCTIONS.contains(&name.as_str())
                     || BUILTIN_ACTIONS.contains(&name.as_str())
                 {
-                    self.skip_group();
+                    self.lose_group();
                     return Some(Expr::Ref(name));
                 }
                 self.pos += 1;
@@ -440,6 +518,14 @@ impl Parser<'_> {
             }
             let v = self.expr()?;
             out.push((key, v));
+        }
+    }
+
+    /// Skip the argument list of a name that is not a call, and note it.
+    fn lose_group(&mut self) {
+        if self.peek() == Some(&Tok::LParen) {
+            self.note_lost(self.pos - 1);
+            self.skip_group();
         }
     }
 

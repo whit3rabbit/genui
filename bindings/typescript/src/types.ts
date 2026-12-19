@@ -4,6 +4,17 @@
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
+/** What the app knows and genui does not (`Stream.setEnv`). A built-in function that needs a
+ * missing key gives null and a `runtime-error`. */
+export interface Env {
+  /** The current time, for `@Now` and `@Today`: `Date.now()`. */
+  nowMs?: number;
+  /** The user's zone as `[fromMs, minutesEastOfUtc]`, oldest first, at most 1000. */
+  offsets?: [fromMs: number, minutes: number][];
+  /** For `@Random`, `@Pick` and `@Shuffle`. Values change only when an action runs. */
+  seed?: number;
+}
+
 /** A component in the summary tree. Props that are null or absent are left out. */
 export interface ComponentNode {
   type: string;
@@ -27,7 +38,7 @@ export interface Binding {
   $binding: string;
 }
 
-/** An entry of `errors` (OpenUI Lang 1.0, section 8.3). `message` and `hint` are text for
+/** An entry of `errors` (OpenUI Lang 1.1, section 8.3). `message` and `hint` are text for
  * the model; match on `code`. */
 export interface LangError {
   source: "parser" | "runtime";
@@ -39,6 +50,25 @@ export interface LangError {
   hint?: string;
   /** `warning` for an error the page still renders through. */
   severity?: "warning";
+}
+
+/** An entry of `diagnostics`: source text the parser dropped or cut without an error. */
+export interface Diagnostic {
+  code:
+    | "statement-dropped"
+    | "trailing-tokens"
+    | "skipped-character"
+    | "lost-arguments"
+    | "unsupported-syntax"
+    | "unknown-prop"
+    | "limit-exceeded";
+  /** `error`: the page may show a wrong value. `warning`: it is as written. */
+  severity: "error" | "warning";
+  statementId?: string;
+  /** The source text concerned, at most 120 characters. */
+  text: string;
+  message: string;
+  hint?: string;
 }
 
 /** One render of a reply. */
@@ -55,6 +85,9 @@ export interface RenderResult {
   incomplete: boolean;
   /** State values after this render, `{ "$name": value }`. */
   state: { [name: string]: Json };
+  /** Text the parser dropped or cut: `(1 + 2)^3` renders 3. Check for severity `error`
+   * before trusting the page, or ask for a repair (`Library.repairPrompt`). */
+  diagnostics: Diagnostic[];
 }
 
 /** `unchecked` means the pattern could mean something different from JavaScript's reading

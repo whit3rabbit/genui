@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/whit3rabbit/genui/docs/schema/render-result.schema.json",
-  "title": "genui render result (ABI version 1)",
+  "title": "genui render result (ABI version 2)",
   "description": "What genui_render, genui_stream_render and genui_stream_finish return: genui-lang's Rendered plus `state`. See docs/API.md. Summary nodes carry no type tag, so a plain data object shaped like a component, an action value or a binding also matches those definitions.",
   "type": "object",
-  "required": ["root", "errors", "unresolved", "orphans", "incomplete", "state"],
+  "required": ["root", "errors", "unresolved", "orphans", "incomplete", "state", "diagnostics"],
   "additionalProperties": false,
   "properties": {
     "root": {
@@ -36,9 +36,41 @@
       "type": "object",
       "propertyNames": { "pattern": "^\\$" },
       "additionalProperties": { "$ref": "#/$defs/plainJson" }
+    },
+    "diagnostics": {
+      "description": "Source text the parser dropped or cut without an error. Program order, at most 50; when there are more, the last entry is `limit-exceeded` and counts them.",
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/diagnostic" }
     }
   },
   "$defs": {
+    "diagnostic": {
+      "type": "object",
+      "required": ["code", "severity", "text", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "statement-dropped",
+            "trailing-tokens",
+            "skipped-character",
+            "lost-arguments",
+            "unsupported-syntax",
+            "unknown-prop",
+            "limit-exceeded"
+          ]
+        },
+        "severity": {
+          "description": "`error`: the page may show a wrong value. `warning`: it is as written.",
+          "enum": ["error", "warning"]
+        },
+        "statementId": { "type": "string" },
+        "text": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string" },
+        "hint": { "type": "string" }
+      }
+    },
     "plainJson": {
       "description": "Plain JSON data. In `state`, a component or action reads as null and a binding as its `$name` string. Integral numbers below 2^53 are written as integers; NaN and infinities as null.",
       "type": ["null", "boolean", "number", "string", "array", "object"],
@@ -146,7 +178,7 @@
       }
     },
     "langError": {
-      "description": "An error object (OpenUI Lang 1.0, section 8.3). Match on `code`. `message` and `hint` are written for the model: never show them to the user.",
+      "description": "An error object (OpenUI Lang 1.1, section 8.3). Match on `code`. `message` and `hint` are written for the model: never show them to the user.",
       "type": "object",
       "required": ["source", "code", "message"],
       "additionalProperties": false,

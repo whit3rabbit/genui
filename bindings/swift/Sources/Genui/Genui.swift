@@ -129,6 +129,16 @@ public final class GenuiLibrary: @unchecked Sendable {
         }
     }
 
+    /// The next user message for a model whose finished reply `text` has problems, or nil when
+    /// there is nothing to repair. Apply the answer with `Genui.merge`; when the message asks
+    /// for the whole program, the answer replaces `text`.
+    public func repairPrompt(_ text: String) throws -> String? {
+        let p = try withCString(text, "text") { t in
+            try takeString { genui_repair_prompt(handle, t, $0) }
+        }
+        return p.isEmpty ? nil : p
+    }
+
     /// Renders a whole reply. `isFinal` false: still streaming, so an unfinished last
     /// statement is not an error.
     public func render(_ text: String, isFinal: Bool = true) throws -> RenderResult {
@@ -190,6 +200,35 @@ public final class GenuiStream {
                 try check(genui_stream_set_state(handle, n, v))
             }
         }
+    }
+
+    /// The clock, time zone and random seed the built-in functions (`@Today`, `@FormatDate`,
+    /// `@Random`, ...) need: `{"nowMs": n, "offsets": [[fromMs, minutes], ...], "seed": n}`,
+    /// each optional. Replaces the last one; the next render uses it.
+    public func setEnv(json: String) throws {
+        try withCString(json, "json") { try check(genui_stream_set_env(handle, $0)) }
+    }
+
+    /// `setEnv(json:)` from Foundation types. Dates more than a century away use the nearest
+    /// offset known. Call it again when the day changes, or `@Today` stays where it was.
+    public func setEnv(
+        now: Date = Date(), timeZone: TimeZone = .current, seed: UInt64 = .random(in: 0 ... .max)
+    ) throws {
+        let century: TimeInterval = 100 * 365.25 * 86_400
+        var from = now.addingTimeInterval(-century)
+        var offsets: [String] = []
+        // Two changes a year for two centuries is 400, well inside genui's limit of 1000.
+        while offsets.count < 1000 {
+            let minutes = Double(timeZone.secondsFromGMT(for: from)) / 60
+            offsets.append("[\(Int64(from.timeIntervalSince1970 * 1000)), \(minutes)]")
+            guard let next = timeZone.nextDaylightSavingTimeTransition(after: from),
+                next > from, next < now.addingTimeInterval(century)
+            else { break }
+            from = next
+        }
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        try setEnv(
+            json: "{\"nowMs\": \(ms), \"offsets\": [\(offsets.joined(separator: ", "))], \"seed\": \(seed)}")
     }
 
     /// After `finish`: the queries due now, each returned once, and every query's fetch

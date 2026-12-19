@@ -352,3 +352,192 @@ fn sort_with_a_mixed_order_keeps_every_item() {
     let (r, _) = render(&text, &lib(), true, &NoHost);
     assert_eq!(r.root["props"]["children"][0]["props"]["text"], "2000");
 }
+
+/// Runs on a 2 MiB thread: hosts render on threads smaller than the main one.
+fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(f)
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn long_operator_chains_are_refused() {
+    // Each operator puts a level on top of the tree without nesting. 20,000 of them (40 KB)
+    // overflowed the stack, which ends the host's process.
+    on_small_stack(|| {
+        for unit in ["+1", ".b", "[0]", " ? 1 : a", " && a", "*a+1"] {
+            for n in [600, 20_000, 150_000] {
+                let n = n.min(500_000 / unit.len());
+                let text = format!("root = Stack([Text(\"ok\")])\nx = a{}", unit.repeat(n));
+                let (r, _) = render(&text, &lib(), true, &NoHost);
+                assert_eq!(r.root["props"]["children"][0]["props"]["text"], "ok");
+                assert!(
+                    r.errors
+                        .iter()
+                        .any(|e| e.code == "limit-exceeded" || e.code == "runtime-error"),
+                    "{unit} {n}: {:?}",
+                    r.errors
+                );
+            }
+        }
+        // Chains inside brackets inside chains add up.
+        let mut text = String::from("a");
+        for _ in 0..90 {
+            text = format!("({text}{})", "+1".repeat(90));
+        }
+        let (r, _) = render(
+            &format!("root = Stack([Text(\"ok\")])\nx = {text}"),
+            &lib(),
+            true,
+            &NoHost,
+        );
+        assert!(r.errors.iter().any(|e| e.code == "limit-exceeded"));
+    });
+}
+
+fn jsx_lib() -> Library {
+    let spec = include_str!("../../../docs/libraries/intelligent-ui.json");
+    Library::from_json(&spec.replacen('{', "{\"format\":\"jsx\",", 1)).unwrap()
+}
+
+#[test]
+fn jsx_input_is_bounded() {
+    // The longest text the parser takes, of every shape that nests, chains, repeats or sends
+    // it back to read again.
+    let fill = |unit: &str| unit.repeat(500_000 / unit.len());
+    let mut cases = vec![String::new()];
+    for unit in [
+        "<box>",
+        "</box>",
+        "<box><text>a</text>",
+        "<",
+        "<a ",
+        "<box a={",
+        "<box a={}",
+        "{",
+        "{;\n",
+        "{a}",
+        "{(",
+        "{(a",
+        "({a:",
+        "{[",
+        "{{a:",
+        "{a=>",
+        "{a(",
+        "{`${",
+        "`",
+        "`a` ",
+        "` `` ",
+        "``` ",
+        "{!",
+        "{-",
+        "{a?",
+        "{a?b:",
+        "{a.b",
+        "{a+",
+        "{<a>",
+        "{#if a}",
+        "{#each a as b}",
+        "{/if}",
+        "{:else if a}",
+        "{@body ",
+        "{@body const a=1}",
+        "&amp;",
+        "<!--",
+        "<text>{\"",
+        "{@body if(a)",
+        "{@body const {a:",
+        "{a\u{e9}\u{2028}",
+        "<text>\n </text>",
+        "<box {",
+        "<box a=\"",
+    ] {
+        cases.push(fill(unit));
+        cases.push(format!("<box>{{{}", fill(unit)));
+        cases.push(format!("<text>a</text>{{@body const x = {}", fill(unit)));
+    }
+    for unit in [
+        "+1", ".b", "[0]", "(1)", "&&a", "**2", "?.b", "??a", "===1", ",a",
+    ] {
+        cases.push(format!("<text>{{a{}}}</text>", fill(unit)));
+        cases.push(format!("<text>{{a{}}}</text>", unit.repeat(400)));
+    }
+    // Functions that copy each other twice, and bodies with many statements.
+    let mut twice = String::from("{@body const f0 = x => x + x}");
+    for i in 1..40 {
+        twice += &format!("{{@body const f{i} = x => f{0}(x) + f{0}(x + 1)}}", i - 1);
+    }
+    cases.push(format!("{twice}<text>{{f39(1)}}</text>"));
+    cases.push(format!(
+        "{{@body const f = x => {{ {} return 1 }}}}<text>{{f(1)}}</text>",
+        "if (x > 1) return 2;".repeat(20_000)
+    ));
+    cases.push(format!(
+        "{{#if a}}a{}{{/if}}",
+        "{:else if a}b".repeat(30_000)
+    ));
+    // Nested as deep as is allowed, with a loop at each level.
+    cases.push(format!(
+        "{}<text>x</text>{}",
+        "{#each [1, 2] as x}<box>".repeat(40),
+        "</box>{/each}".repeat(40)
+    ));
+    let threads: Vec<_> = cases
+        .chunks(cases.len().div_ceil(8))
+        .map(|c| {
+            let c = c.to_vec();
+            std::thread::Builder::new()
+                .stack_size(2 << 20)
+                .spawn(move || {
+                    let lib = jsx_lib();
+                    for text in c {
+                        for final_ in [false, true] {
+                            let started = Instant::now();
+                            let (r, _) = render(&text, &lib, final_, &NoHost);
+                            let head: String = text.chars().take(60).collect();
+                            assert!(
+                                started.elapsed() < Duration::from_secs(10),
+                                "{head} took {:?}",
+                                started.elapsed()
+                            );
+                            assert!(out_len(&r) < 16 << 20, "{head}: {}", out_len(&r));
+                        }
+                    }
+                })
+                .unwrap()
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+}
+
+#[test]
+fn jsx_growth_is_budgeted() {
+    let lib = jsx_lib();
+    for text in [
+        "<text>{\"x\".repeat(1e9)}</text>",
+        "<text>{\"x\".padStart(1e9)}</text>",
+        "<text>{Array(1e9).length}</text>",
+        "<text>{Array.from({length: 9999}, () => \"x\".repeat(9999)).join()}</text>",
+        "<text>{Array(9999).fill(\"x\".repeat(1e6)).length}</text>",
+        "{@body const a = \"x\".repeat(1000)}<text>{a.replaceAll(\"\", a).replaceAll(\"x\", a)}</text>",
+        "{@body const a = Array(9999).fill(1)}<text>{[...a, ...a].length}</text>",
+        "{@body const a = Array(9999).fill(1)}<text>{a.map(() => a.map(() => a)).length}</text>",
+        "{@body const a = Array(9999).keys()}<text>{[...a].sort((x, y) => y - x)[0]}</text>",
+        "{@body const a = Array(999).fill(1)}<text>{a.reduce((s, x) => s + s + \"ab\", \"\")}</text>",
+    ] {
+        let started = Instant::now();
+        let (r, _) = render(text, &lib, true, &NoHost);
+        assert!(started.elapsed() < Duration::from_secs(10), "{text}");
+        assert!(out_len(&r) < 4 << 20, "{text}: {}", out_len(&r));
+        assert!(
+            r.errors.iter().any(|e| e.code == "runtime-error"),
+            "{text}: {:?}",
+            r.errors
+        );
+    }
+}

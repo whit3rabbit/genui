@@ -41,16 +41,17 @@ sh build-wasm.sh          # or: npm run build:wasm
 | --- | --- |
 | `genui` | `./src/index.ts` (the wrapper; re-exports everything in `types.ts`) |
 | `genui/types` | `./src/types.ts` (types and guards only, no wasm) |
+| `genui/copilotkit` | `./src/copilotkit.ts` (genui as a CopilotKit tool, [COPILOTKIT.md](COPILOTKIT.md)) |
 | `genui/genui_ffi.wasm` | `./genui_ffi.wasm` |
 
 What that means for a consumer:
 - **Node** 22.18 or later runs the `.ts` files directly (type stripping, `engines` in `package.json`). Node refuses to strip types under `node_modules`, so a copy inside `node_modules` will not load. A symlink (what `npm install <path>` and workspaces create) works, because Node resolves it to the real path. Checked with a symlink on Node 22.22.
-- **Bundlers** (Vite, esbuild, webpack with a TS loader) compile the `.ts` like your own code.
+- **Bundlers** (Vite, esbuild, webpack with a TS loader) compile the `.ts` like your own code. Next.js with Turbopack is the exception to the symlink advice above: it needs a copied `file:` install ([COPILOTKIT.md](COPILOTKIT.md) section 2).
 - **`tsc`** type-checks the package's `.ts` files with your settings. It needs `allowImportingTsExtensions` (the sources import `./types.ts`; without it you get TS5097), and `Symbol.dispose` in your `lib` (`esnext.disposable`, or `@types/node` that declares it; without it you get TS2550). It also needs `dom` in your `lib` for `WebAssembly` and `BufferSource`, even in a Node project with `@types/node` 22 (without it, TS2503 and TS2304). Both `moduleResolution: "nodenext"` and `"bundler"` pass. `src/` uses only erasable syntax, so `erasableSyntaxOnly` consumers are fine.
 
 ## 3. Loading
 
-`loadGenui(source)` takes the bytes (`BufferSource`) or a compiled `WebAssembly.Module` and returns a `Genui`. Each call creates an independent instance with its own memory. It throws `GenuiError` (`invalidArgument`) when the module's ABI version is not the one the wrapper expects (`ABI_VERSION`, 1).
+`loadGenui(source)` takes the bytes (`BufferSource`) or a compiled `WebAssembly.Module` and returns a `Genui`. Each call creates an independent instance with its own memory. It throws `GenuiError` (`invalidArgument`) when the module's ABI version is not the one the wrapper expects (`ABI_VERSION`, 2).
 
 ### Node
 
@@ -204,7 +205,7 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 | Export | What it does |
 | --- | --- |
 | `loadGenui(source: WebAssembly.Module \| BufferSource): Promise<Genui>` | Compiles if needed, instantiates with no imports, checks the ABI version |
-| `ABI_VERSION` | `1`. Must equal `GENUI_ABI_VERSION` in `crates/genui-ffi/include/genui.h` |
+| `ABI_VERSION` | `2`. Must equal `GENUI_ABI_VERSION` in `crates/genui-ffi/include/genui.h` |
 | `ErrorCode` | `{ invalidArgument: 1, json: 2, library: 3, limit: 4, panic: 5 }` (a `const` object, not an enum) |
 | `GenuiError` | `Error` subclass with `code: number` (one of `ErrorCode`) and the module's message |
 | `isComponent`, `isAction`, `isBinding` | Shape guards for walking `root` (section 7) |
@@ -238,6 +239,7 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 | `render()` | `RenderResult` | Renders what was pushed so far (not final) |
 | `finish()` | `RenderResult` | Renders as final and marks the reply ended. Throws `invalidArgument` if the bytes end inside a UTF-8 character |
 | `setState(name: string, value: Json)` | `void` | User input. `name` includes the `$` and is `$` plus ASCII letters, digits or `_`; anything else throws `invalidArgument`. Program defaults never overwrite it |
+| `setEnv(env: Env)` | `void` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](API.md#built-in-library-functions). `localEnv()` builds it from this device |
 | `free()` | `void` | Releases the handle. Safe twice |
 
 Stream lifecycle, from `crates/genui-lang/src/lib.rs` (`Stream`):
@@ -246,7 +248,7 @@ Stream lifecycle, from `crates/genui-lang/src/lib.rs` (`Stream`):
 
 ### `RenderResult`
 
-`{ root, errors, unresolved, orphans, incomplete, state }`. `root` is the summary tree or `null`. Match errors on `code`; `message` and `hint` are written for the model, not the user. Full shapes in [API.md](API.md).
+`{ root, errors, unresolved, orphans, incomplete, state, diagnostics }`. `root` is the summary tree or `null`. Match errors on `code`; `message` and `hint` are written for the model, not the user. Full shapes in [API.md](API.md).
 
 ## 5. Errors, traps, freeing, limits
 

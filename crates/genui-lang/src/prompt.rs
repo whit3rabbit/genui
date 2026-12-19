@@ -11,6 +11,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::{Map, Value as Json};
 
+use crate::jsx::Format;
 use crate::library::LibraryError;
 
 /// A component, function or action as the prompt lists it.
@@ -126,7 +127,11 @@ impl PromptSpec {
 
 /// The system prompt for a library spec and prompt options.
 pub fn system_prompt(library: &Json, options: &Json) -> Result<String, LibraryError> {
-    Ok(generate(&PromptSpec::from_json(library, options)?))
+    let spec = PromptSpec::from_json(library, options)?;
+    match Format::of(library)? {
+        Format::OpenUi => Ok(generate(&spec)),
+        Format::Jsx => crate::jsx::prompt::generate(&spec),
+    }
 }
 
 const PREAMBLE: &str = "You are an AI assistant that responds using openui-lang, a declarative UI language. Your ENTIRE response must be valid openui-lang code — no markdown, no explanations, just openui-lang.";

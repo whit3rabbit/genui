@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, VecDeque};
 use serde_json::Value as Json;
 
 use crate::error::OpenUIError;
+use crate::jsx::JsOp;
 use crate::library::{Library, Param, Slot};
 use crate::parser::{Expr, BUILTIN_ACTIONS, BUILTIN_FUNCTIONS};
 
@@ -109,7 +110,7 @@ impl<'a> Checker<'a> {
                 }
                 args.iter().for_each(|a| self.walk(a));
             }
-            Expr::Actions(args) | Expr::Query(args) | Expr::Mutation(args) => {
+            Expr::Actions(args) | Expr::Query(args) | Expr::Mutation(args) | Expr::Js(_, args) => {
                 args.iter().for_each(|a| self.walk(a))
             }
             Expr::Object(entries) => entries.iter().for_each(|(_, v)| self.walk(v)),
@@ -299,7 +300,9 @@ fn static_component(lib: &Library, e: &Expr) -> Option<SVal> {
 impl SVal {
     fn of(lib: &Library, e: &Expr) -> Option<SVal> {
         match e {
-            Expr::Array(items) => Some(SVal::Array(
+            // Children are a list however many there are. What is not an element in them is
+            // known only once they are evaluated.
+            Expr::Array(items) | Expr::Js(JsOp::Children, items) => Some(SVal::Array(
                 items.iter().map(|i| SVal::of(lib, i)).collect(),
             )),
             _ => static_component(lib, e).or_else(|| static_value(e)),
@@ -326,7 +329,8 @@ pub fn refs(e: &Expr, out: &mut Refs) {
 fn walk_refs(e: &Expr, locals: &mut Vec<String>, out: &mut Refs) {
     match e {
         Expr::Ref(n) => {
-            if !locals.iter().any(|l| l == n) {
+            // The locals of a JSX page are unique, so one is never a statement.
+            if !n.contains('#') && !locals.iter().any(|l| l == n) {
                 out.names.insert(n.clone());
             }
         }
@@ -354,7 +358,8 @@ fn walk_refs(e: &Expr, locals: &mut Vec<String>, out: &mut Refs) {
         | Expr::Actions(args)
         | Expr::Query(args)
         | Expr::Mutation(args)
-        | Expr::Array(args) => args.iter().for_each(|a| walk_refs(a, locals, out)),
+        | Expr::Array(args)
+        | Expr::Js(_, args) => args.iter().for_each(|a| walk_refs(a, locals, out)),
         Expr::Object(entries) => entries.iter().for_each(|(_, v)| walk_refs(v, locals, out)),
         Expr::Member(v, _) | Expr::Unary(_, v) => walk_refs(v, locals, out),
         Expr::Index(a, b) | Expr::Binary(_, a, b) => {

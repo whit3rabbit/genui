@@ -12,7 +12,7 @@ import kotlin.concurrent.write
 /** Calls that need no library. */
 public object Genui {
     /** The ABI this binding was written for (`GENUI_ABI_VERSION`). */
-    public const val EXPECTED_ABI_VERSION: Int = 1
+    public const val EXPECTED_ABI_VERSION: Int = 2
 
     /** What the loaded native library reports. Compare with [EXPECTED_ABI_VERSION] once at startup. */
     @JvmStatic
@@ -80,6 +80,16 @@ public class GenuiLibrary(specJson: String) : AutoCloseable {
         return withHandle { h -> takeString { Native.prompt(h, o, it) } }
     }
 
+    /**
+     * The next user message for a model whose finished reply [text] has problems, or null when
+     * there is nothing to repair. Apply the answer with [Genui.merge]; when the message asks
+     * for the whole program, the answer replaces [text].
+     */
+    public fun repairPrompt(text: String): String? {
+        val t = cString(text, "text")
+        return withHandle { h -> takeString { Native.repairPrompt(h, t, it) } }.ifEmpty { null }
+    }
+
     /** Renders a whole reply. [isFinal] false: still streaming, so an unfinished last statement is not an error. */
     @JvmOverloads
     public fun render(text: String, isFinal: Boolean = true): RenderResult = decodeRender(renderJson(text, isFinal))
@@ -134,6 +144,16 @@ public class GenuiStream internal constructor(private var handle: Long) : AutoCl
         val n = cString(name, "name")
         val v = cString(valueJson, "valueJson")
         withHandle { h -> checkRc(Native.streamSetState(h, n, v)) }
+    }
+
+    /**
+     * The clock, time zone and random seed the built-in functions (`@Today`, `@FormatDate`,
+     * `@Random`, ...) need: `{"nowMs": n, "offsets": [[fromMs, minutes], ...], "seed": n}`, each
+     * optional. Replaces the last one; the next render uses it.
+     */
+    public fun setEnv(envJson: String) {
+        val e = cString(envJson, "envJson")
+        withHandle { h -> checkRc(Native.streamSetEnv(h, e)) }
     }
 
     /**

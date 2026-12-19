@@ -16,6 +16,8 @@ use crate::parser::{BinOp, Expr, UnOp, BUILTIN_FUNCTIONS};
 use crate::value::{num_json, string_cost, Element, Step, Value};
 use crate::StateStore;
 
+mod js;
+
 /// Evaluation steps per render. A program that needs more renders nothing further and
 /// reports `runtime-error`, instead of hanging the host.
 pub const MAX_STEPS: u64 = 200_000;
@@ -34,6 +36,21 @@ pub trait Host {
         let _ = args;
         Err(format!("no implementation for @{name}"))
     }
+
+    /// Steps a call takes from the render's budget, on top of the size of its arguments and
+    /// of its result. Needed where the work grows faster than those.
+    fn cost(&self, name: &str, args: &IndexMap<String, Value>) -> u64 {
+        let _ = (name, args);
+        0
+    }
+
+    /// The page is about to be evaluated. It is evaluated again for a click, to find the
+    /// action the pointer names, so a host whose functions use randomness must give the same
+    /// values each time.
+    fn begin_render(&self) {}
+
+    /// The steps of an action are about to run: random values may change from here on.
+    fn begin_steps(&self) {}
 }
 
 /// A host with no custom functions.
@@ -346,6 +363,7 @@ impl<'a> Evaluator<'a> {
                     self.eval(b)
                 }
             }
+            Expr::Js(op, args) => self.js(op, args),
         }
     }
 
@@ -545,6 +563,9 @@ impl<'a> Evaluator<'a> {
             let Some(params) = self.bind_params(&f.params, args) else {
                 return Value::Null;
             };
+            if !self.charge(self.host.cost(name, &params)) {
+                return Value::Null;
+            }
             return match self.host.call_function(name, &params) {
                 // The host's value enters the tree like any other: it costs its size.
                 Ok(v) if !self.charge(v.size_capped(MAX_STEPS)) => Value::Null,
@@ -890,7 +911,7 @@ impl<'a> Evaluator<'a> {
             }
             keyed.push((numeric_key(&k), crate::collate::SortKey::new(&text), item));
         }
-        let sorted = merge_sort(keyed, &|a, b| {
+        let sorted = merge_sort_by(keyed, &mut |a, b| {
             let o = match (a.0, b.0) {
                 (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
                 _ => a.1.cmp(&b.1),
@@ -1012,13 +1033,13 @@ fn filter(arr: &Value, field: &Value, op: &Value, value: &Value, has_op: bool) -
 /// Stable merge sort that never panics, whatever `cmp` answers. `slice::sort_by` may panic
 /// when the order is not total, and `@Sort`'s order is not: numbers compare as numbers
 /// and everything else as text, so "2" < "10" < "1a" < "2".
-fn merge_sort<T>(v: Vec<T>, cmp: &impl Fn(&T, &T) -> Ordering) -> Vec<T> {
+fn merge_sort_by<T>(v: Vec<T>, cmp: &mut impl FnMut(&T, &T) -> Ordering) -> Vec<T> {
     if v.len() <= 1 {
         return v;
     }
     let mut left = v;
     let right = left.split_off(left.len() / 2);
-    let (left, right) = (merge_sort(left, cmp), merge_sort(right, cmp));
+    let (left, right) = (merge_sort_by(left, cmp), merge_sort_by(right, cmp));
     let mut out = Vec::with_capacity(left.len() + right.len());
     let (mut l, mut r) = (left.into_iter().peekable(), right.into_iter().peekable());
     while let (Some(a), Some(b)) = (l.peek(), r.peek()) {

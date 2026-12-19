@@ -12,6 +12,8 @@ Related: [API.md](API.md) for the JSON shapes and error codes, [TESTING.md](TEST
 | `bindings/python/genui/__init__.py` | `Genui`, `Library`, `Stream`, `GenuiError`, `ErrorCode`, `ABI_VERSION` |
 | `bindings/python/genui/_types.py` | `TypedDict`s for the JSON: `RenderResult`, `LangError`, `ToolCall`, `ToolCalls`, `QueryStatus`, `Dispatch`, `HostEvent`, `ValidationResult` |
 | `bindings/python/tests/test_genui.py` | `unittest` suite (section 6) |
+| `bindings/python/examples/eval_local.py` | Measures how well a local model writes pages (section 7) |
+| `bindings/python/tests/test_eval_local.py` | That script against a scripted server |
 
 ## 2. The shared library
 
@@ -60,6 +62,7 @@ g.validate("", {"required": True})          # {"result": "invalid", "rule": "req
 | `lib.stream()` | `lib.stream()` |
 | `s.push`, `render`, `finish` | same names |
 | `s.setState(name, value)` | `s.set_state(name, value)` |
+| `s.setEnv(env)` | `s.set_env(env)` (no `localEnv`: build `offsets` from `zoneinfo`) |
 | `s.toolCalls()` | `s.tool_calls()` |
 | `s.toolResult(id, value)`, `toolError(id, msg)` | `s.tool_result(id, value)`, `s.tool_error(id, msg)` |
 | `s.dispatch(pointer, { form, label })` | `s.dispatch(pointer, form=None, label=None)` |
@@ -103,12 +106,24 @@ cd bindings/python
 python3 -m unittest discover -s tests -v
 ```
 
-The suite reads fixtures from `crates/genui-lang/tests/fixtures` by path, so it runs only inside the checkout. It covers: the ABI version; the Level 1 program cases without a patch, rules or `@Upper` (46 today; at least 30 must run); the prompt byte for byte; a stream split inside a UTF-8 character; user state; actions as data; merge and validate with `unchecked`; the runtime (queries, a mutation that suspends an action, forms, `continue_conversation`, `tool-not-found`, invalidate); error codes, NUL refusal and closed handles; a count of `genui_string_free` and handle frees; peak RSS over 2,000 rounds of every call (it fails when `genui_string_free` is skipped); and closing a library while threads render.
+The suite reads fixtures from `crates/genui-lang/tests/fixtures` by path, so it runs only inside the checkout. It covers: the ABI version; the Level 1 program cases without a patch or rules (49 today; at least 30 must run); the prompt byte for byte; a stream split inside a UTF-8 character; user state; actions as data; merge and validate with `unchecked`; the runtime (queries, a mutation that suspends an action, forms, `continue_conversation`, `tool-not-found`, invalidate); error codes, NUL refusal and closed handles; a count of `genui_string_free` and handle frees; peak RSS over 2,000 rounds of every call (it fails when `genui_string_free` is skipped); and closing a library while threads render.
 
 CI: no job yet. The proposed job (Linux, like `typescript`) installs Rust stable and runs `./build-lib.sh && python3 -m unittest discover -s tests -v` in `bindings/python` with the runner's `python3`.
 
-## 7. Not done
+## 7. Measuring a local model
+
+`examples/eval_local.py` asks a model for 20 pages with 3 seeds, in OpenUI Lang and in JSX ([JSX.md](JSX.md)), and lets it repair each bad page once. It prints how many came out clean before and after the repair, how many can be used (a control or a button), and the prompt and reply tokens. It needs an OpenAI-compatible server on this machine; any other address needs `--allow-remote`.
+
+```bash
+cd bindings/python
+./build-lib.sh
+python3 examples/eval_local.py --out replies.jsonl     # --url, --model, --formats, --seeds, --prompts
+```
+
+"Clean" means that genui found nothing to repair. It does not mean that the page is good or the arithmetic right: read the replies. With your own library, pass `--library`, since the numbers depend on it.
+
+## 8. Not done
 
 - Packaging: no `pyproject.toml`, no wheel with the shared library inside.
-- Custom library functions: the C ABI has no host callback, so they evaluate to `null` with a `runtime-error` entry.
+- Library functions of your own: A function genui does not implement reads null with a `runtime-error`, because the C ABI has no host callback. The [built-in ones](API.md#built-in-library-functions) work.
 - Windows: `build-lib.sh` names `genui_ffi.dll`, but nothing has run on Windows.

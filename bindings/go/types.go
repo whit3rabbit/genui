@@ -5,7 +5,7 @@ package genui
 // numbers float64 (integers past 2^53 lose precision). Use the *JSON methods when order or
 // precision matters.
 
-// LangError is an entry of errors (OpenUI Lang 1.0, section 8.3). Match on Code; Message and
+// LangError is an entry of errors (OpenUI Lang 1.1, section 8.3). Match on Code; Message and
 // Hint are text for the model. Optional fields are "" when absent.
 type LangError struct {
 	Source      string `json:"source"`
@@ -17,6 +17,22 @@ type LangError struct {
 	Hint        string `json:"hint,omitempty"`
 	// Severity is "warning" for an error the page still renders through.
 	Severity string `json:"severity,omitempty"`
+}
+
+// Diagnostic is an entry of diagnostics: source text the parser dropped or cut without an
+// error. Optional fields are "" when absent.
+type Diagnostic struct {
+	// Code is "statement-dropped", "trailing-tokens", "skipped-character",
+	// "lost-arguments", "unsupported-syntax", "unknown-prop" or "limit-exceeded".
+	Code string `json:"code"`
+	// Severity is "error" when the page may show a wrong value, "warning" when it is as
+	// written.
+	Severity    string `json:"severity"`
+	StatementID string `json:"statementId,omitempty"`
+	// Text is the source text concerned, at most 120 characters.
+	Text    string `json:"text"`
+	Message string `json:"message"`
+	Hint    string `json:"hint,omitempty"`
 }
 
 // RenderResult is one render of a reply.
@@ -34,6 +50,9 @@ type RenderResult struct {
 	Incomplete bool `json:"incomplete"`
 	// State holds the values after this render, keyed "$name".
 	State map[string]any `json:"state"`
+	// Diagnostics list text the parser dropped or cut: (1 + 2)^3 renders 3. Check for
+	// severity "error" before trusting the page, or ask for a repair (Library.RepairPrompt).
+	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 
 // ValidationKind is the outcome of Validate.

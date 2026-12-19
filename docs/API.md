@@ -12,7 +12,7 @@ JSON Schemas (draft 2020-12):
 | [schema/tool-calls.schema.json](schema/tool-calls.schema.json) | The result of `genui_stream_tool_calls`, `ToolCall` |
 | [schema/dispatch.schema.json](schema/dispatch.schema.json) | The result of `genui_stream_dispatch` and `genui_stream_tool_result`, host events |
 
-ABI version 1. Sources of truth: `crates/genui-lang/src/{library,document,error,eval,rules,prompt}.rs` and `crates/genui-ffi/src/lib.rs`.
+ABI version 2. Sources of truth: `crates/genui-lang/src/{library,document,error,eval,rules,prompt}.rs` and `crates/genui-ffi/src/lib.rs`.
 
 ## 1. The library spec
 
@@ -51,6 +51,7 @@ Read by `Library::from_value` (`library.rs`) for validation and evaluation, and 
 | `components.<name>.description` | No | Both | Falls back to the `$defs` entry's `description` |
 | `functions`, `actions` (top level) | No | Both | `signature` and `description` for the prompt. Their params come from `schema.functions` and `schema.actions`, never from here |
 | `componentGroups` | No | Prompt | `[{name, components?, notes?}]`, groups the component list |
+| `format` | No | Both | How pages are written: `"openui"` (default) or `"jsx"` ([JSX.md](JSX.md)). Read from the spec only, not from prompt options. Any other value fails both |
 | `id`, `version` | No | Library | Read, not used |
 
 `genui_library_new` accepts a spec with no `components`. `genui_prompt` on that spec works, but if `components` is present every entry needs `signature`, or the prompt fails with `library spec: missing field \`signature\`` (`GENUI_ERR_JSON`).
@@ -98,7 +99,35 @@ Not rejected: a function and an action with the same name, an empty library, unk
 
 ### Functions and actions
 
-A custom function is called through the Rust `Host` trait (`eval.rs`). Over the C ABI, Swift and WebAssembly there is no host (`NoHost`): every call reads null and a final render reports `runtime-error` `@<name> failed: no implementation for @<name>`. A result that does not fit `returns` is null plus a `runtime-error`. A custom action is never run: it comes back as a step (section 2.2).
+A function in `schema.functions` is called through the Rust `Host` trait (`eval.rs`). `StdHost` implements the functions below. The C ABI and every binding always use it. Any other function reads null over the C ABI, and a final render reports `runtime-error` `@<name> failed: no implementation for @<name>`; a Rust host can implement its own. A result that does not fit `returns` is null plus a `runtime-error`. A custom action is never run: it comes back as a step (section 2.2).
+
+### Built-in library functions
+
+genui implements the 59 functions of OpenUI's Intelligent UI library ([libraries/intelligent-ui.json](libraries/intelligent-ui.json)). They run only when the library declares them, with the same parameter names as that spec: copy the entries you want into your own. Text is US English.
+
+| Group | Functions |
+| --- | --- |
+| Lists | `Append` `Prepend` `Concat` `Remove` `RemoveAt` `Update` `Toggle` `Includes` `Find` `IndexOf` `Take` `Slice` `Unique` `Reverse` `Range` `Pick` `Shuffle` `Flatten` `Chunk` |
+| Numbers | `Pow` `Sqrt` `Random` `Clamp` `Percent` `Lerp` `Allocate` `Payment` `Convert` |
+| Text | `Format` `Join` `Plural` `Pad` `Upper` `Lower` `Trim` `Capitalize` `Split` `Replace` `Duration` `Default` `MixColor` |
+| Dates | `Now` `Today` `FormatDate` `AddDays` `AddMonths` `DaysBetween` `MonthsBetween` `StartOf` |
+| Rows for charts | `GroupBy` `Pivot` `Top` `Between` `Bucket` `Cumulative` `MovingAvg` `Change` `Histogram` `Stats` |
+
+genui has no clock, time zone or randomness. The host passes them with `genui_stream_set_env`:
+
+```json
+{ "nowMs": 1791581400000, "offsets": [[1772953200000, -240], [1793512800000, -300]], "seed": 42 }
+```
+
+| Key | Needed by | Meaning |
+| --- | --- | --- |
+| `nowMs` | `Now`, `Today` | The current time in milliseconds since 1970 UTC. It stands still until you set it again |
+| `offsets` | `Today`, and any date given as a timestamp or a date-time | The user's zone: `[fromMs, minutes]` pairs, oldest first, at most 1000. Each offset, in minutes east of UTC, holds from `fromMs` until the next; the first also holds before it. A plain `YYYY-MM-DD` needs no zone |
+| `seed` | `Random`, `Pick`, `Shuffle` | Any number. Values stay the same from one render to the next and change when an action runs |
+
+A function that needs a missing key gives null and a `runtime-error`: a guess would show the wrong day without a sign of it. `genui_render` has no environment, so use a stream for a page with dates. Swift's `setEnv(now:timeZone:seed:)` and TypeScript's `localEnv()` read the device's zone. Elsewhere, ask the platform for its UTC offset at weekly steps and search each change to the second.
+
+Differences from the TypeScript originals: an argument of the wrong type is refused, not converted; date text is read only when its meaning is clear (`"5"` and `"garbage 2026"` are dates to some JavaScript engines); Saudi riyals print as `SAR`.
 
 ## 2. The render result
 
@@ -111,7 +140,8 @@ A custom function is called through the Rust `Host` trait (`eval.rs`). Over the 
   "unresolved": [],
   "orphans": [],
   "incomplete": false,
-  "state": { "$name": "x" }
+  "state": { "$name": "x" },
+  "diagnostics": []
 }
 ```
 
@@ -123,6 +153,25 @@ A custom function is called through the Rust `Host` trait (`eval.rs`). Over the 
 | `orphans` | `string[]` | Value statements not reached from the entry, queries, mutations or state declarations. Empty when there is no entry |
 | `incomplete` | `boolean` | The text ended inside an unclosed string or bracket. Also true on a final render that ends that way (fixture `streaming/006-truncated-string-escape`) |
 | `state` | object | Added by `genui-ffi` (`render_json`); genui-lang's `Rendered` has no `state`. Every `$name` the program declares or references, plus names the host set. Plain JSON: a component or action reads `null`, a binding reads its `$name` string |
+| `diagnostics` | `Diagnostic[]` | Source text the parser dropped or cut. See below |
+
+### Diagnostics
+
+OpenUI's grammar is lenient. A line that does not parse, text after a complete expression and an unknown character are ignored without an error, so `(1 + 2)^3` renders 3. The conformance fixtures fix the content of `errors`, so genui reports these cases in a list of its own. The render itself does not change.
+
+| `code` | Example | What happened |
+| --- | --- | --- |
+| `statement-dropped` | `r = 2 ** 3` | The statement does not parse and is missing |
+| `trailing-tokens` | `r = (1 + 2)^3` | The value stops early. `text` is the ignored part |
+| `skipped-character` | `r = 2 ^ -3` | Reads as `2 - 3`. Not reported for `;` or white space |
+| `lost-arguments` | `r = total(2.5)`, `xs.map(...)` | Not a function call: only `@Name(...)` is |
+| `unsupported-syntax` | `<text>{fetch(x)}</text>` | [JSX pages](JSX.md) only: the element or statement is missing |
+| `unknown-prop` | `<text className="x">` | JSX pages only: the prop is ignored |
+| `limit-exceeded` | | Last entry, counting the problems past the limit of 50 |
+
+Fields: `code`, `severity`, `statementId?`, `text` (at most 120 characters), `message`, `hint?`. `severity` is `error` when the page may show a wrong or missing value, and `warning` when it is as written (a trailing comma). Entries of a statement that is still streaming are held back, as parser errors are.
+
+A host that draws numbers a user will rely on should refuse a page with an `error` entry, or ask the model to repair it: `genui_repair_prompt` writes the request, and `genui_merge` applies the answer. Ask once or twice, not in a loop.
 
 Entry rule (`Document::render`): the statement named `root`, else the first value statement whose expression is a call to the library's `root` component.
 
@@ -189,7 +238,7 @@ Every code the source emits (grep for `OpenUIError::parser` and `OpenUIError::ru
 While streaming (`is_final` false) the last statement is still being written: its parser errors are left out until it completes, and `parse-failed`, `no-root` and most `runtime-error`s wait for the final render.
 
 Limits that cut or drop and still render the rest:
-- An expression nested deeper than 96 levels (`parser::MAX_DEPTH`) drops its statement, with a parser `limit-exceeded` entry whose `statementId` names it (held back while that statement is still streaming) (`tests/limits.rs`, `deep_nesting_drops_the_statement`). References to it then show in `unresolved`.
+- An expression nested deeper than 96 levels (`parser::MAX_DEPTH`), or with more than 512 operators in one chain (`parser::MAX_HEIGHT`: `a+1+1...`), drops its statement, with a parser `limit-exceeded` entry whose `statementId` names it (held back while that statement is still streaming) (`tests/limits.rs`, `deep_nesting_drops_the_statement`). References to it then show in `unresolved`.
 - An array past 10,000 items (`eval::MAX_ARRAY`: literals, `@Each`) is cut to 10,000, with a `runtime-error`.
 - A string `+` whose result would pass 1 MiB (`eval::MAX_STRING_BYTES`) gives null, with a `runtime-error`.
 
@@ -237,7 +286,7 @@ Result (`schema/validation-result.schema.json`):
 | `toolExamples` | string[] | none | After `examples`, under the same heading |
 | `additionalRules` | string[] | none | `- rule` lines at the very end |
 
-The output is byte for byte what OpenUI lang-core's `generateSystemPrompt` writes. Not supported: cloud mode (lang-core's config block for OpenUI's hosted service) is not ported. The C ABI prompts from the spec text it was given, so key order is kept.
+The output is byte for byte what OpenUI lang-core's `generateSystemPrompt` writes, except for a JSX library, whose prompt is genui's own and refuses `tools`, `toolCalls` and `editMode`. Not supported: cloud mode (lang-core's config block for OpenUI's hosted service) is not ported. The C ABI prompts from the spec text it was given, so key order is kept.
 
 ## 6. C ABI reference
 
@@ -257,19 +306,21 @@ Ownership: `const char *` arguments are borrowed for the call. A `char **out` re
 
 | Function | Arguments | Returns | Codes |
 | --- | --- | --- | --- |
-| `genui_abi_version()` | none | `uint32_t`, currently 1 | none |
+| `genui_abi_version()` | none | `uint32_t`, currently 2 | none |
 | `genui_last_error(buf, cap)` | `buf` may be NULL | `size_t`: the message's full length in bytes. Copies at most `cap - 1` bytes plus a NUL | none |
 | `genui_string_free(s)` | a string genui returned, or NULL | void | none |
 | `genui_library_new(spec_json, out)` | spec JSON text; `GenuiLibrary **` | code | 1 (`out` or `spec_json` NULL, JSON `null`, not UTF-8), 2, 3, 5 |
 | `genui_library_free(lib)` | handle or NULL | void | none |
 | `genui_prompt(lib, options_json, out)` | `options_json` may be NULL | code; prompt text in `out` | 1, 2, 5 |
 | `genui_render(lib, text, is_final, out)` | reply text; `is_final` false while streaming | code; render JSON in `out` | 1, 5. Oversized text is not code 4: it renders with a `limit-exceeded` entry |
+| `genui_repair_prompt(lib, text, out)` | a finished reply | code; the next user message for the model, or an empty string when there is nothing to repair (errors that are not warnings, `error` diagnostics and undefined names; at most 8 listed) | 1, 5 |
 | `genui_stream_new(lib, out)` | `GenuiStream **` | code | 1, 5 |
 | `genui_stream_free(stream)` | handle or NULL | void | none |
 | `genui_stream_push(stream, bytes, len)` | raw bytes; a UTF-8 sequence may be split across pushes; `len` 0 is a no-op | code | 1 (NULL `bytes` with `len > 0`, invalid UTF-8; nothing added), 4, 5 |
 | `genui_stream_render(stream, out)` | | code; render JSON | 1, 5 |
 | `genui_stream_finish(stream, out)` | | code; final render JSON. The next push starts a new reply and clears all state, host-set values included | 1 (the reply ends inside a UTF-8 sequence), 5 |
 | `genui_stream_set_state(stream, name, value_json)` | `name` matching `^\$[A-Za-z0-9_]+$`; any JSON value | code. Later defaults never overwrite it | 1, 2, 5 |
+| `genui_stream_set_env(stream, env_json)` | `{"nowMs", "offsets", "seed"}`, each optional (section 1, built-in library functions) | code. Replaces the whole environment, which then also holds for the next reply | 1 (NULL, an unknown key, a value out of range; nothing changed), 2, 5 |
 | `genui_merge(current, patch, out)` | two program texts | code; merged text | 1, 4 (either over 512 KiB), 5 |
 | `genui_validate(value_json, rules_json, out)` | value JSON, rules JSON | code; validation JSON | 1 (either NULL), 2, 5 |
 | `genui_stream_tool_calls(stream, out)` | | code; `{"calls", "queries"}` (section 6.1 below). Empty before `finish`. Each call is returned once | 1, 5 |
@@ -312,11 +363,13 @@ A push after `finish` starts a new reply and clears tool results, suspended acti
 | Free | drop | `genui_library_free`, `genui_stream_free`, `genui_string_free` | `deinit` | `.free()` or `using` | `.close()`, `with`, or collection | `Close()`, finalizer as a safety net |
 | Prompt | `system_prompt(&spec_json, &options)` (takes spec JSON, not `Library`) | `genui_prompt` | `lib.prompt(optionsJSON:)` | `lib.prompt(options?)` | `lib.prompt(options=None)` | `lib.Prompt(optionsJSON)` |
 | One-shot render | `render(text, &lib, final_, &host)` returns `(Rendered, StateStore)` | `genui_render` | `lib.render(_:isFinal:)` (default true), `renderJSON` | `lib.render(text, isFinal = true)` | `lib.render(text, is_final=True)` | `lib.Render(text, isFinal)`, `RenderJSON` |
+| Repair | `repair_prompt(text, &lib, &host)` returns `Option<String>` | `genui_repair_prompt` | `lib.repairPrompt(_:)` | `lib.repairPrompt(text)` | `lib.repair_prompt(text)` | `lib.RepairPrompt(text)` |
 | Stream | `Stream::new()` | `genui_stream_new` | `lib.makeStream()` | `lib.stream()` | `lib.stream()` | `lib.NewStream()` |
 | Push | `stream.push(&str)` | `genui_stream_push` (bytes) | `push(_:)`, `push(bytes:)` | `push(string \| Uint8Array)` | `push(str \| bytes)` | `Push(string)`, `PushBytes([]byte)` |
 | Frame | `stream.render(&lib, &host)` | `genui_stream_render` | `render()` | `render()` | `render()` | `Render()`, `RenderJSON()` |
 | End | `stream.finish(&lib, &host)` | `genui_stream_finish` | `finish()` | `finish()` | `finish()` | `Finish()`, `FinishJSON()` |
 | User input | `stream.set_state(name, Value)` | `genui_stream_set_state` | `setState(_:valueJSON:)` | `setState(name, value)` | `set_state(name, value)` | `SetState(name, valueJSON)` |
+| Clock, zone, seed | `StdHost::new(env)`, `set_env(env)` | `genui_stream_set_env` | `setEnv(now:timeZone:seed:)`, `setEnv(json:)` | `setEnv(env)`, `localEnv()` | `set_env(env)` | `SetEnv(envJSON)` |
 | Read state | `stream.state()` | `state` in the render JSON | `RenderResult.state` | `RenderResult.state` | `RenderResult["state"]` | `RenderResult.State` |
 | Due tool calls | `stream.tool_calls(&lib, &host)`, `query_status()` | `genui_stream_tool_calls` | `toolCalls()` | `toolCalls()` | `tool_calls()` | `ToolCalls()` |
 | Tool answer | `stream.tool_result(&lib, &host, id, Ok(v) \| Err(msg))` | `genui_stream_tool_result` | `toolResult(id:resultJSON:)`, `toolError(id:message:)` | `toolResult(id, value)`, `toolError(id, message)` | `tool_result(id, value)`, `tool_error(id, message)` | `ToolResult(id, resultJSON)`, `ToolError(id, message)` |
@@ -325,7 +378,7 @@ A push after `finish` starts a new reply and clears tool results, suspended acti
 | Form field | `stream.set_field(form, name, Value, type)` | `genui_stream_set_field` | `setField(form:name:valueJSON:componentType:)` | `setField(form, name, value, type?)` | `set_field(form, name, value, component_type=None)` | `SetField(form, name, valueJSON, componentType)` |
 | Merge | `merge(current, patch)` | `genui_merge` | `Genui.merge(current:patch:)` | `genui.merge(current, patch)` | `g.merge(current, patch)` | `genui.Merge(current, patch)` |
 | Validate | `validate(&Value, &Json) -> Validation` | `genui_validate` | `Genui.validate(valueJSON:rulesJSON:) -> ValidationResult` | `genui.validate(value, rules)` | `g.validate(value, rules)` | `genui.Validate(valueJSON, rulesJSON) -> ValidationResult` |
-| Custom functions | `impl Host` | none | none | none | none | none |
+| Functions of your own | `impl Host` | none | none | none | none | none |
 | Errors | `LibraryError`; parse problems are entries | return codes + `genui_last_error` | `throws GenuiError` (`code`, `message`) | `throws GenuiError` (`code`) | raises `GenuiError` (`code`, `message`) | `*GenuiError` (`Code`, `Message`) |
 | Result types | `Rendered`, `OpenUIError` | JSON text | `RenderResult`, `LangError`, `JSONValue` | `RenderResult`, `LangError`, `Json` | `TypedDict`s over plain dicts | `RenderResult`, `LangError`, `any` |
 
@@ -338,4 +391,4 @@ Binding differences:
 - Swift's `validate` treats an unknown `result` as `.unchecked`; TypeScript casts the JSON. Go maps an unknown `result` to `Unchecked`, which is also `ValidationResult`'s zero value.
 - Go decodes objects into `map[string]any` (order lost) and passes optional C strings as `""` for NULL; the `*JSON` methods keep the text. See [GO.md](GO.md).
 
-Kotlin (`bindings/kotlin`, [KOTLIN.md](KOTLIN.md)) follows the Swift column with Kotlin names: `GenuiLibrary(specJson)`, `prompt(optionsJson)`, `render(text, isFinal)`, `renderJson`, `makeStream()`; on the stream `push(String | ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `toolCalls()`, `toolResult(id, resultJson)`, `toolError(id, message)`, `dispatch(pointer, form, label)`, `invalidate(statement)`, `setField(form, name, valueJson, componentType)`; `Genui.merge`, `Genui.validate`, `Genui.abiVersion` and `Genui.EXPECTED_ABI_VERSION`. Handles are freed with `close()` (`AutoCloseable`), errors are `GenuiException` (`code`, `rawCode`, `message`), and results are `RenderResult`, `LangError`, `JsonValue`. Unlike Swift, `JsonValue.Obj` keeps key order, and `validate` also maps an unknown `result` to `Unchecked`.
+Kotlin (`bindings/kotlin`, [KOTLIN.md](KOTLIN.md)) follows the Swift column with Kotlin names: `GenuiLibrary(specJson)`, `prompt(optionsJson)`, `render(text, isFinal)`, `renderJson`, `repairPrompt(text)`, `makeStream()`; on the stream `push(String | ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `toolCalls()`, `toolResult(id, resultJson)`, `toolError(id, message)`, `dispatch(pointer, form, label)`, `invalidate(statement)`, `setField(form, name, valueJson, componentType)`; `Genui.merge`, `Genui.validate`, `Genui.abiVersion` and `Genui.EXPECTED_ABI_VERSION`. Handles are freed with `close()` (`AutoCloseable`), errors are `GenuiException` (`code`, `rawCode`, `message`), and results are `RenderResult`, `LangError`, `JsonValue`. Unlike Swift, `JsonValue.Obj` keeps key order, and `validate` also maps an unknown `result` to `Unchecked`.

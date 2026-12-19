@@ -1,5 +1,5 @@
 // Package genui is a Go binding over genui's C ABI (crates/genui-ffi/include/genui.h):
-// OpenUI Lang 1.0 parsing, rendering to a JSON summary tree, and the I/O-free runtime for
+// OpenUI Lang 1.1 parsing, rendering to a JSON summary tree, and the I/O-free runtime for
 // queries, mutations, clicks and forms.
 //
 // It links <repo>/target/release/libgenui_ffi.a; run build.sh first. genui never fetches,
@@ -249,6 +249,23 @@ func (l *Library) Prompt(optionsJSON string) (string, error) {
 	return takeString(func(out **C.char) C.int { return C.genui_prompt(l.h, o, out) })
 }
 
+// RepairPrompt is the next user message for a model whose finished reply has problems, or ""
+// when there is nothing to repair. Apply the answer with Merge; when the message asks for the
+// whole program, the answer replaces text.
+func (l *Library) RepairPrompt(text string) (string, error) {
+	t, err := cstring(text, "text")
+	if err != nil {
+		return "", err
+	}
+	defer C.free(unsafe.Pointer(t))
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.h == nil {
+		return "", closed("library")
+	}
+	return takeString(func(out **C.char) C.int { return C.genui_repair_prompt(l.h, t, out) })
+}
+
 // RenderJSON renders a whole reply and returns the JSON text, with key order kept.
 // isFinal false: still streaming, so an unfinished last statement is not an error.
 func (l *Library) RenderJSON(text string, isFinal bool) (string, error) {
@@ -381,6 +398,21 @@ func (s *Stream) SetState(name, valueJSON string) error {
 	}
 	return s.with(func(h *C.GenuiStream) error {
 		return call(func() C.int { return C.genui_stream_set_state(h, n, v) })
+	})
+}
+
+// SetEnv gives the built-in functions (@Today, @FormatDate, @Random, ...) the clock, time zone
+// and random seed: {"nowMs": n, "offsets": [[fromMs, minutes], ...], "seed": n}, each optional.
+// It replaces the last one, and the next render uses it.
+func (s *Stream) SetEnv(envJSON string) error {
+	e, err := cstring(envJSON, "envJSON")
+	args := cargs{e}
+	defer args.free()
+	if err != nil {
+		return err
+	}
+	return s.with(func(h *C.GenuiStream) error {
+		return call(func() C.int { return C.genui_stream_set_env(h, e) })
 	})
 }
 

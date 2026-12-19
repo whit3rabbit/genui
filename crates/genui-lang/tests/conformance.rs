@@ -600,3 +600,42 @@ fn interaction_harness_runs_and_detects_a_wrong_expectation() {
     *c.pointer_mut("/expected/events/0/formName").unwrap() = json!(null);
     assert!(!interactions(&input, &doc, &lib, &c).is_empty());
 }
+
+/// A program OpenUI calls correct must not be reported as damaged, or hosts that refuse a
+/// page with diagnostics would refuse good ones.
+#[test]
+fn clean_fixtures_give_no_diagnostics() {
+    let root = fixtures();
+    let mut seen = 0;
+    let mut bad = Vec::new();
+    let mut dirs = vec![root];
+    while let Some(d) = dirs.pop() {
+        for e in fs::read_dir(&d).unwrap().flatten() {
+            if e.path().is_dir() {
+                dirs.push(e.path());
+            }
+        }
+        let (Ok(input), Ok(expected)) = (
+            fs::read_to_string(d.join("input.oui")),
+            fs::read_to_string(d.join("expected.json")),
+        ) else {
+            continue;
+        };
+        let expected: Json = serde_json::from_str(&expected).unwrap();
+        let clean = ["errors", "unresolved"]
+            .iter()
+            .all(|k| expected[k].as_array().is_none_or(|a| a.is_empty()));
+        if !clean {
+            continue;
+        }
+        seen += 1;
+        let lib = Library::from_json(r#"{"schema":{"$defs":{}}}"#).unwrap();
+        let state = Default::default();
+        let r = Document::parse(&input, &lib, true).render(&lib, &state, &TestHost);
+        if !r.diagnostics.is_empty() {
+            bad.push(format!("{}: {:?}", d.display(), r.diagnostics));
+        }
+    }
+    assert!(seen > 20, "only {seen} fixtures read");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

@@ -55,6 +55,9 @@ pub struct Lexed {
     pub tokens: Vec<Token>,
     /// The text ended inside a string (it was closed implicitly).
     pub unterminated_string: bool,
+    /// Byte offsets of skipped characters, for diagnostics. White space and `;` are left
+    /// out: skipping them cannot change a value.
+    pub skipped: Vec<usize>,
 }
 
 pub fn lex(src: &str) -> Lexed {
@@ -142,7 +145,10 @@ pub fn lex(src: &str) -> Lexed {
             }
             // A `.` followed by a digit after a non-value, as in `.5`: not in the grammar.
             // Skip it like any other unmatched character.
-            b'.' => i += 1,
+            b'.' => {
+                out.skipped.push(i);
+                i += 1;
+            }
             b'"' | b'\'' => {
                 let (s, end, closed) = string(src, i);
                 if !closed {
@@ -158,6 +164,7 @@ pub fn lex(src: &str) -> Lexed {
             b'$' | b'@' => {
                 let end = ident_end(b, i + 1);
                 if end == i + 1 {
+                    out.skipped.push(i);
                     i += 1; // a lone `$` or `@` matches no rule
                     continue;
                 }
@@ -185,7 +192,11 @@ pub fn lex(src: &str) -> Lexed {
             }
             _ => {
                 // Skip one whole UTF-8 character.
-                i += src[i..].chars().next().map_or(1, char::len_utf8);
+                let ch = src[i..].chars().next().unwrap_or(' ');
+                if !(ch == ';' || ch.is_whitespace() || matches!(ch, '\u{200b}' | '\u{feff}')) {
+                    out.skipped.push(i);
+                }
+                i += ch.len_utf8();
             }
         }
     }

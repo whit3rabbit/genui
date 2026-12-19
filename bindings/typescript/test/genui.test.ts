@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { ErrorCode, Genui, GenuiError, isAction, isComponent, loadGenui } from "../src/index.ts";
-import type { Dispatch, ToolCall } from "../src/types.ts";
+import { ErrorCode, Genui, GenuiError, isAction, isComponent, loadGenui, localEnv } from "../src/index.ts";
+import type { ComponentNode, Dispatch, ToolCall } from "../src/types.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const wasmPath = join(here, "../genui_ffi.wasm");
@@ -19,14 +19,13 @@ const librarySpec = readFileSync(join(fixtures, "1.0/library.json"), "utf8");
 const genui = await loadGenui(wasm);
 
 test("ABI version and a module that imports nothing", () => {
-  assert.equal(genui.abiVersion(), 1);
+  assert.equal(genui.abiVersion(), 2);
   const module = new WebAssembly.Module(wasm);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
 });
 
 // Level 1 program cases: input.oui + expected.json. Streaming, editing and validation
-// cases need chunks, a patch or rules, and are covered by the Rust suite; cases that call
-// the fixture's custom function @Upper need a host function the C ABI does not offer yet.
+// cases need chunks, a patch or rules, and are covered by the Rust suite.
 test("conformance program cases render as expected", (t) => {
   const lib = genui.library(librarySpec);
   let ran = 0;
@@ -38,7 +37,6 @@ test("conformance program cases render as expected", (t) => {
       if (!existsSync(input) || existsSync(join(dir, "patch.oui"))) continue;
       if (existsSync(join(dir, "validation.json"))) continue;
       const text = readFileSync(input, "utf8");
-      if (text.includes("@Upper")) continue;
       const expected = JSON.parse(readFileSync(join(dir, "expected.json"), "utf8"));
       const got = lib.render(text, true);
       const where = `${area.name}/${name}`;
@@ -120,6 +118,52 @@ test("merge and validate", () => {
   });
 });
 
+test("diagnostics and repair", () => {
+  const lib = genui.library({ root: "T", schema: { $defs: { T: { properties: { v: {} } } } } } as never);
+  const bad = "root = T(r)\nr = (1 + 2)^3";
+  const [d] = lib.render(bad).diagnostics;
+  assert.deepEqual([d!.code, d!.severity, d!.statementId, d!.text], ["trailing-tokens", "error", "r", "^3"]);
+  assert.match(lib.repairPrompt(bad)!, /`r`/);
+  assert.equal(lib.repairPrompt("root = T(1)"), null);
+  assert.deepEqual(lib.render("root = T(1)").diagnostics, []);
+  lib.free();
+});
+
+const clockSpec = {
+  root: "T",
+  schema: {
+    $defs: { T: { properties: { v: {} } } },
+    functions: {
+      Today: { params: { properties: {} }, returns: { type: "string" } },
+      FormatDate: {
+        params: { properties: { date: {}, style: { type: "string" } }, required: ["date"] },
+        returns: { type: "string" },
+      },
+    },
+  },
+} as never;
+
+test("setEnv gives the built-in functions a clock and a zone", () => {
+  const lib = genui.library(clockSpec);
+  const s = lib.stream();
+  s.push("root = T([@Today(), @FormatDate(1791581400000, \"time\")])");
+  assert.match(s.finish().errors[0]!.message, /did not set the current time/);
+  // 21:30 UTC is 08:30 the next day at +11:00.
+  s.setEnv({ nowMs: 1791581400000, offsets: [[0, 660]], seed: 1 });
+  const r = s.finish();
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual((r.root as ComponentNode).props.v, ["2026-10-10", "8:30 AM"]);
+  assert.throws(() => s.setEnv({ offsets: [[0, 9999]] }), { code: ErrorCode.invalidArgument });
+
+  // This machine's zone, against Intl.
+  s.setEnv(localEnv(new Date(1791581400000)));
+  const local = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+  const time = local.format(1791581400000).replace("\u202f", " ");
+  assert.equal(((s.finish().root as ComponentNode).props.v as string[])[1], time);
+  s.free();
+  lib.free();
+});
+
 test("errors carry the code and message, and leave the instance usable", () => {
   assert.throws(() => genui.library("{"), (e: unknown) => e instanceof GenuiError && e.code === ErrorCode.json);
   assert.throws(
@@ -169,6 +213,7 @@ test("memory stays flat across many calls", async () => {
     const d = r.dispatch("/props/children/0/props/action", { form: "f" });
     r.toolError(d.calls[0].id, "boom");
     r.invalidate("t");
+    r.setEnv({ nowMs: 1, offsets: [[0, 0]], seed: 1 });
     try {
       r.dispatch("/nowhere");
     } catch {
@@ -177,6 +222,7 @@ test("memory stays flat across many calls", async () => {
     r.free();
     lib.prompt({ bindings: true });
     lib.render("root = Stack([");
+    lib.repairPrompt("root = Stack([a])\na = 1 2");
     try {
       lib.render("x\0");
     } catch {

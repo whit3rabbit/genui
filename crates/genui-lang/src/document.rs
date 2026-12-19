@@ -7,11 +7,13 @@ use serde::Serialize;
 use serde_json::Value as Json;
 
 use crate::analyze::{reach, refs, Checker, Refs};
+use crate::diagnostics::{Collector, Diagnostic};
 use crate::error::OpenUIError;
 use crate::eval::{Evaluator, Host, Mode, ToolResults};
+use crate::jsx::Format;
 use crate::lexer::lex;
 use crate::library::Library;
-use crate::parser::{parse_statement_checked, split, Expr};
+use crate::parser::{parse_statement_noted, split, Expr};
 use crate::prepare::prepare;
 use crate::value::Value;
 use crate::StateStore;
@@ -46,6 +48,7 @@ pub struct Document {
     /// The input ended inside an unclosed string or bracket.
     pub incomplete: bool,
     errors: Vec<OpenUIError>,
+    diagnostics: Vec<Diagnostic>,
     fatal: Option<OpenUIError>,
 }
 
@@ -58,6 +61,9 @@ pub struct Rendered {
     pub unresolved: Vec<String>,
     pub orphans: Vec<String>,
     pub incomplete: bool,
+    /// Text the parser dropped or cut without an OpenUI error (`diagnostics.rs`). Kept out
+    /// of `errors`, whose content the OpenUI fixtures fix.
+    pub diagnostics: Vec<Diagnostic>,
 }
 
 impl Document {
@@ -68,6 +74,7 @@ impl Document {
             final_,
             incomplete: false,
             errors: Vec::new(),
+            diagnostics: Vec::new(),
             fatal: None,
         };
         if text.len() > MAX_SOURCE_BYTES {
@@ -78,16 +85,25 @@ impl Document {
             ));
             return doc;
         }
+        if lib.format == Format::Jsx {
+            doc.read_jsx(text, lib);
+            return doc;
+        }
         let prepared = prepare(text);
         let lexed = lex(&prepared);
         let raws = split(&lexed.tokens, lexed.unterminated_string, final_);
         doc.incomplete = raws.last().is_some_and(|r| r.needed_closing);
 
+        let mut found = Collector::new(lib, &prepared, &lexed.skipped);
         for raw in &raws {
-            let (name, expr) = match parse_statement_checked(raw) {
+            let noted = parse_statement_noted(raw);
+            if raw.completed || final_ {
+                found.statement(raw, &noted);
+            }
+            let (name, expr) = match noted.result {
                 Ok(parsed) => parsed,
                 // Nested past parser::MAX_DEPTH: dropped, and said so (a syntax error is
-                // dropped silently, as before).
+                // only a diagnostic, since the fixtures expect no error for it).
                 Err(Some(name)) => {
                     // Like other parser errors, held back while the statement still streams,
                     // and not reported when a completed statement of that name stays.
@@ -101,8 +117,10 @@ impl Document {
                         "limit-exceeded",
                         Some(name),
                         format!(
-                            "the statement nests deeper than {} levels and was left out",
-                            crate::parser::MAX_DEPTH
+                            "the statement nests deeper than {} levels, or chains more than {} \
+                             operators, and was left out",
+                            crate::parser::MAX_DEPTH,
+                            crate::parser::MAX_HEIGHT
                         ),
                     ));
                     continue;
@@ -138,9 +156,11 @@ impl Document {
                     None,
                     format!("more than {MAX_STATEMENTS} statements"),
                 ));
+                doc.diagnostics = found.finish();
                 return doc;
             }
         }
+        doc.diagnostics = found.finish();
 
         if final_ && doc.stmts.is_empty() && !prepared.is_empty() {
             doc.fatal = Some(OpenUIError::parser(
@@ -151,13 +171,54 @@ impl Document {
             return doc;
         }
 
-        // Errors of a statement still streaming are not reported (Appendix A).
-        for s in doc.stmts.values().filter(|s| s.completed || final_) {
-            let mut c = Checker::new(lib, final_, &s.name);
-            c.walk(&s.expr);
-            doc.errors.extend(c.errors);
-        }
+        doc.check(lib);
         doc
+    }
+
+    fn check(&mut self, lib: &Library) {
+        // Errors of a statement still streaming are not reported (Appendix A).
+        for s in self.stmts.values().filter(|s| s.completed || self.final_) {
+            let mut c = Checker::new(lib, self.final_, &s.name);
+            c.walk(&s.expr);
+            self.errors.extend(c.errors);
+        }
+    }
+
+    /// The same statements from a JSX page (`jsx.rs`). The page itself is `root`, which
+    /// streams to the end.
+    fn read_jsx(&mut self, text: &str, lib: &Library) {
+        let page = crate::jsx::parse(text, lib, self.final_);
+        self.incomplete = page.incomplete;
+        self.diagnostics = page.diagnostics;
+        let limit = |m: String| OpenUIError::parser("limit-exceeded", None, m);
+        if page.stmts.len() > MAX_STATEMENTS {
+            self.fatal = Some(limit(format!("more than {MAX_STATEMENTS} statements")));
+            return;
+        }
+        self.errors.extend(page.limit.map(|m| limit(m.to_string())));
+        if self.final_ && page.stmts.is_empty() && !page.blank {
+            self.fatal = Some(OpenUIError::parser(
+                "parse-failed",
+                None,
+                "nothing in the response can be shown",
+            ));
+            return;
+        }
+        for (name, expr) in page.stmts {
+            let statement = Statement {
+                kind: if name.starts_with('$') {
+                    Kind::State
+                } else {
+                    Kind::Value
+                },
+                completed: self.final_ || name != "root",
+                needed_closing: false,
+                name: name.clone(),
+                expr,
+            };
+            self.stmts.insert(name, statement);
+        }
+        self.check(lib);
     }
 
     pub fn get(&self, name: &str) -> Option<&Statement> {
@@ -253,6 +314,7 @@ impl Document {
         tools: &ToolResults,
         host: &dyn Host,
     ) -> Rendered {
+        host.begin_render();
         let mut errors = self.errors.clone();
         if let Some(f) = &self.fatal {
             errors.push(f.clone());
@@ -262,6 +324,7 @@ impl Document {
                 unresolved: Vec::new(),
                 orphans: Vec::new(),
                 incomplete: self.incomplete,
+                diagnostics: self.diagnostics.clone(),
             };
         }
         let (entry, fallback) = if self.stmts.contains_key("root") {
@@ -343,6 +406,7 @@ impl Document {
             unresolved: unresolved.into_iter().collect(),
             orphans,
             incomplete: self.incomplete,
+            diagnostics: self.diagnostics.clone(),
         }
     }
 
@@ -415,6 +479,7 @@ impl Document {
         tools: &ToolResults,
         host: &dyn Host,
     ) -> Option<Value> {
+        host.begin_render();
         let entry = if self.stmts.contains_key("root") {
             Some("root")
         } else {

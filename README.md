@@ -7,7 +7,7 @@
 
 genui is a library for generative UI in chat apps: instead of answering only in text, the model answers with cards, lists, forms and buttons, the way ChatGPT and similar assistants draw rich replies inline.
 
-The model writes a short program in [OpenUI Lang 1.0](https://github.com/thesysdev/openui/blob/main/spec/language.md), and genui turns it into a JSON tree that your app draws with its own native components.
+The model writes a short program in [OpenUI Lang 1.1](https://github.com/thesysdev/openui/blob/main/spec/language.md), and genui turns it into a JSON tree that your app draws with its own native components.
 
 The core is Rust, with a C ABI and bindings for Swift and TypeScript (through WebAssembly). It was written for a Tauri app and a SwiftUI app that needed the same parser on both sides.
 
@@ -115,7 +115,7 @@ npm install ../genui/bindings/typescript
 
 ## Usage
 
-Every binding takes the same input, an OpenUI library spec: `root`, `components` with signatures, `schema.$defs`, and optional `functions` and `actions`. A complete example is [the fixture library](crates/genui-lang/tests/fixtures/1.0/library.json), and every field is described in [API.md](docs/API.md).
+Every binding takes the same input, an OpenUI library spec: `root`, `components` with signatures, `schema.$defs`, and optional `functions` and `actions`. A complete example is [the fixture library](crates/genui-lang/tests/fixtures/1.0/library.json), and every field is described in [API.md](docs/API.md). To start from a full set of components and functions, take OpenUI's [Intelligent UI library](docs/libraries/README.md).
 
 The loop is the same everywhere. Load the library once, generate the system prompt, then for each model reply push chunks into a stream and draw each frame. [docs/INTEGRATING.md](docs/INTEGRATING.md) walks through adding genui to an app, with a tested recipe for each language.
 
@@ -200,11 +200,12 @@ In a browser, fetch or `compileStreaming` the `.wasm` file instead, ideally insi
   "unresolved": [],
   "orphans": [],
   "incomplete": false,
-  "state": { "$n": 1 }
+  "state": { "$n": 1 },
+  "diagnostics": []
 }
 ```
 
-A component is `{ type, props }`, an action prop `{ actions: [{ action, args }] }`, a bound prop `{ "$binding": "$name" }`. Errors follow the spec's section 8.3. Match on `code`, and show nothing from `message` or `hint` to the user: they are written for the model. Full shapes are in [`types.ts`](bindings/typescript/src/types.ts) and [`Types.swift`](bindings/swift/Sources/Genui/Types.swift).
+A component is `{ type, props }`, an action prop `{ actions: [{ action, args }] }`, a bound prop `{ "$binding": "$name" }`. Errors follow the spec's section 8.3. Match on `code`, and show nothing from `message` or `hint` to the user: they are written for the model. `diagnostics` lists text the parser dropped or cut without an error: `(1 + 2)^3` renders 3, because the language has no `^`. An entry with severity `error` means the page may show a wrong value. `repairPrompt` writes the message that asks the model to fix it, and `merge` applies the answer. Full shapes are in [`types.ts`](bindings/typescript/src/types.ts) and [`Types.swift`](bindings/swift/Sources/Genui/Types.swift).
 
 ## Safety model
 
@@ -212,7 +213,7 @@ Model output is untrusted, so the core is built to be boring:
 
 - No I/O, no network, no threads, no `unsafe` outside the C boundary. The WebAssembly module imports nothing at all (a test checks this), so it has no means to reach anything outside its own memory.
 - Actions come back as data in the render. The runtime (`dispatch`) runs a click's steps against genui's own state (`@Set`, `@Reset`) and returns host effects (`@ToAssistant`, `@OpenUrl`, custom actions) as events. `Query` and `Mutation` never fetch: genui lists the tool calls that are due, the host makes them and hands the results back, and until then references read their defaults.
-- Every input is bounded: 512 KiB of source, 4096 statements, 96 levels of nesting, 200,000 evaluation steps (copying a reused value costs its size, a string one step per 64 bytes), 10,000 array items, 1 MiB per string, 128 levels of evaluation. Every limit gives an error entry. All `$state` defaults of a reply share one budget.
+- Every input is bounded: 512 KiB of source, 4096 statements, 96 levels of nesting, 512 operators in one chain, 200,000 evaluation steps (copying a reused value costs its size, a string one step per 64 bytes), 10,000 array items, 1 MiB per string, 128 levels of evaluation. Every limit gives an error entry. All `$state` defaults of a reply share one budget.
 - The `pattern` validation rule uses `regex` (linear time) after translating ECMAScript syntax. A pattern whose meaning could differ from JavaScript's comes back `unchecked`, never valid.
 
 The step budget counts work, not time. The WebAssembly build is many times slower than native, so a browser host that needs a time limit should run genui in a Worker it can terminate ([WASM.md](docs/WASM.md)).
@@ -224,10 +225,12 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | [`crates/genui-lang`](crates/genui-lang) | Parser, validator, evaluator, edit-mode merge, system prompt generator |
 | [`crates/genui-ffi`](crates/genui-ffi) | C ABI over `genui-lang` ([`genui.h`](crates/genui-ffi/include/genui.h)), JSON in and out. Builds as a static library, an `rlib`, and a WebAssembly module |
 | [`bindings/swift`](bindings/swift) | Swift package over the C ABI (`GenuiFFI.xcframework`), macOS and iOS |
-| [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri |
+| [`bindings/typescript`](bindings/typescript) | TypeScript over the WebAssembly module, for Node and browsers; the JSON types alone for Tauri; a [CopilotKit](docs/COPILOTKIT.md) adapter |
 | [`bindings/python`](bindings/python) | Python over the C ABI with `ctypes` (standard library only), loading `genui-ffi` built as a shared library |
 | [`bindings/go`](bindings/go) | Go package over the C ABI with cgo, linking `libgenui_ffi.a`; standard library only |
 | [`bindings/kotlin`](bindings/kotlin) | Kotlin over the C ABI through JNI ([`crates/genui-jni`](crates/genui-jni)), Android and the JVM |
+| [`docs/libraries`](docs/libraries/README.md) | OpenUI's Intelligent UI library spec: 50 components, and 59 functions genui implements |
+| [`docs/JSX.md`](docs/JSX.md) | The second input format: Markdown with JSX tags, in the style of ChatGPT's Intelligent UI (unofficial) |
 | [`docs/`](docs/README.md) | Architecture, API and JSON schemas, Rust and Tauri, Swift, TypeScript, Python, Go, Kotlin, WebAssembly, testing |
 
 ## Conformance
@@ -237,17 +240,20 @@ The step budget counts work, not time. The WebAssembly build is many times slowe
 | Check | Status |
 | --- | --- |
 | Level 1 fixtures (parse, render, errors, state, merge, streaming), Rust | 59 of 59 |
-| Level 1 program cases through Swift, WebAssembly and Python | The cases without streaming chunks, a patch, rules, or `@Upper` (46 when the TypeScript and Python suites count them) |
+| Level 1 program cases through Swift, WebAssembly and Python | The cases without streaming chunks, a patch or rules (49 when the TypeScript and Python suites count them) |
 | Level 2 (`interactions.json`, running actions), Rust, Swift and WebAssembly | 12 of 12 in each, with test renderers for `Form`, `Input` and `Button` |
 | System prompt vs lang-core | Byte-identical on swift-lang's shared fixture, from Rust, Swift, and WebAssembly |
 | Every prefix of every fixture, streamed | Renders without panicking |
+| Intelligent UI functions, 3,125 calls recorded upstream | 2,762 equal, 363 different on purpose, each group with its reason in `stdfn/tests.rs` |
+| Intelligent UI examples | 63 of 66 render clean; the other 3 use values their own spec excludes |
+| JSX pages against the same page in OpenUI Lang | Same tree for every pair in `tests/jsx.rs`. ChatGPT's own format is unpublished, so nothing can certify this |
 | Random inputs (`tests/random.rs`) | 3000 per test run, 100,000 in CI, 500,000 passed once in release |
 
 Level 2 runs in Rust, Swift and TypeScript. The binding replays locate components from the statement text in `input.oui`, since the bindings have no parser API (docs/TESTING.md section 8).
 
 ## Not done
 
-- Host callbacks for custom library functions over the C ABI. Rust hosts implement `Host`. C, Swift and WebAssembly hosts get `null` and a `runtime-error` entry.
+- Host callbacks for functions of your own over the C ABI. Every binding runs the 59 functions of the Intelligent UI library; for any other, Rust hosts implement `Host`, and the rest get `null` and a `runtime-error` entry.
 - Distribution of the bindings: a prebuilt xcframework zip for Swift Package Manager, and an npm package with the wasm.
 - Constrained decoding (`genui-grammar`).
 
@@ -316,7 +322,7 @@ After that, a release is:
 2. Commit.
 3. Push `main`, then `git tag v<version>` and push the tag.
 
-The Swift and TypeScript packages are not published by this workflow. Under `act` (with `--secret-file /dev/null`) the publish job stops at the main check or the auth step (act has no OIDC token), which makes it safe to run with a `push` event whose `ref` is `refs/tags/v0.2.0`.
+The Swift and TypeScript packages are not published by this workflow. Under `act` (with `--secret-file /dev/null`) the publish job stops at the main check or the auth step (act has no OIDC token), which makes it safe to run with a `push` event whose `ref` is `refs/tags/v0.3.0`.
 
 ## License
 
