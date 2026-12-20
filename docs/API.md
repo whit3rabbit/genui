@@ -289,8 +289,9 @@ Result (`schema/validation-result.schema.json`):
 | `examples` | string[] | none | Under "## Examples" |
 | `toolExamples` | string[] | none | After `examples`, under the same heading |
 | `additionalRules` | string[] | none | `- rule` lines at the very end |
+| `fence` | string | none | The info string of the code fence a program goes in, such as `ui`. The first-line rules then say "inside the block", and an example with no fence of its own is printed in one. Letters, digits and `- _ . +`; anything else fails the call |
 
-The output is byte for byte what OpenUI lang-core's `generateSystemPrompt` writes, except for a JSX library, whose prompt is genui's own and refuses `tools`, `toolCalls` and `editMode`. Not supported: cloud mode (lang-core's config block for OpenUI's hosted service) is not ported. The C ABI prompts from the spec text it was given, so key order is kept.
+The output is byte for byte what OpenUI lang-core's `generateSystemPrompt` writes, except with `fence`, and for a JSX library, whose prompt is genui's own and refuses `tools`, `toolCalls`, `editMode` and `fence`. Not supported: cloud mode (lang-core's config block for OpenUI's hosted service) is not ported. The C ABI prompts from the spec text it was given, so key order is kept.
 
 ## 6. C ABI reference
 

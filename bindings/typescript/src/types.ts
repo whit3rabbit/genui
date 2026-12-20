@@ -139,6 +139,8 @@ export interface PromptOptions {
   examples?: string[];
   toolExamples?: string[];
   additionalRules?: string[];
+  /** The info string of the code fence a program goes in, such as `ui`. Not in lang-core. */
+  fence?: string;
 }
 
 // The runtime (genui.h "THE RUNTIME"). The module never makes a tool call or opens a URL:

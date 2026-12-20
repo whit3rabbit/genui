@@ -90,6 +90,12 @@ pub struct PromptSpec {
     pub tool_examples: Option<Vec<String>>,
     #[serde(default)]
     pub additional_rules: Option<Vec<String>>,
+    /// The info string of the code fence a program goes in, for a reply that is chat with a
+    /// program in it. lang-core's text is written for a reply that is only a program: it says
+    /// three times that `root` is the first line and prints the examples bare, so a small model
+    /// told elsewhere to use a fence leaves the fence out. Default: none, lang-core's text.
+    #[serde(default)]
+    pub fence: Option<String>,
 }
 
 impl PromptSpec {
@@ -119,6 +125,17 @@ impl PromptSpec {
             return Err(LibraryError(format!(
                 "builtinActions: unknown step {bad:?} (known: {})",
                 names.join(", ")
+            )));
+        }
+        // It is printed after the backticks, so it must not end the line or the fence.
+        if let Some(bad) = spec.fence.as_ref().filter(|f| {
+            f.is_empty()
+                || !f
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+'))
+        }) {
+            return Err(LibraryError(format!(
+                "fence: {bad:?} is not a code fence name (letters, digits, - _ . +)"
             )));
         }
         Ok(spec)
@@ -489,7 +506,7 @@ Buttons without an action automatically send their label to the assistant (equiv
     out
 }
 
-fn streaming_rules(root: &str, f: Flags) -> String {
+fn streaming_rules(root: &str, f: Flags, fence: Option<&str>) -> String {
     let mut steps = vec![format!(
         "1. `root = {root}(...)` — UI shell appears immediately"
     )];
@@ -511,6 +528,10 @@ fn streaming_rules(root: &str, f: Flags) -> String {
         steps.push("2. Component definitions — fill in as they stream".into());
         steps.push("3. Data values — leaf content last".into());
     }
+    let first = match fence {
+        Some(tag) => format!("Inside the ```{tag} block, always write"),
+        None => "Always write".into(),
+    };
     format!(
         r#"## Hoisting & Streaming (CRITICAL)
 
@@ -521,14 +542,20 @@ During streaming, the output is re-parsed on every chunk. Undefined references a
 **Recommended statement order for optimal streaming:**
 {}
 
-Always write the root = {root}(...) statement first so the UI shell appears immediately, even before child data has streamed in."#,
+{first} the root = {root}(...) statement first so the UI shell appears immediately, even before child data has streamed in."#,
         steps.join("\n")
     )
 }
 
-fn important_rules(root: &str, f: Flags) -> String {
+fn important_rules(root: &str, f: Flags, fence: Option<&str>) -> String {
+    let first = match fence {
+        Some(tag) => format!(
+            "1. The program is inside one ```{tag} block, and root = {root}(...) is the first line in it."
+        ),
+        None => format!("1. root = {root}(...) is the FIRST line (for optimal streaming)."),
+    };
     let mut verify = vec![
-        format!("1. root = {root}(...) is the FIRST line (for optimal streaming)."),
+        first,
         "2. Every referenced name is defined. Every defined name (other than root) is reachable from root.".to_string(),
     ];
     if f.tool_calls {
@@ -812,6 +839,7 @@ pub fn generate(spec: &PromptSpec) -> String {
         parts.push(String::new());
         parts.push(s);
     };
+    let fence = spec.fence.as_deref();
     parts.push(spec.preamble.clone().unwrap_or_else(|| PREAMBLE.into()));
     add(&mut parts, syntax_rules(root, f));
     add(&mut parts, component_signatures(spec, f));
@@ -864,7 +892,7 @@ pub fn generate(spec: &PromptSpec) -> String {
     if let Some(tools) = spec.tools.as_ref().filter(|t| !t.is_empty()) {
         add(&mut parts, tools_section(tools));
     }
-    add(&mut parts, streaming_rules(root, f));
+    add(&mut parts, streaming_rules(root, f, fence));
 
     let examples: Vec<&String> = spec
         .examples
@@ -877,7 +905,11 @@ pub fn generate(spec: &PromptSpec) -> String {
         parts.push("## Examples".into());
         parts.push(String::new());
         for ex in examples {
-            parts.push(ex.clone());
+            parts.push(match fence {
+                // An example that shows its own fence, with chat around it, is kept as it is.
+                Some(tag) if !ex.contains("```") => format!("```{tag}\n{}\n```", ex.trim()),
+                _ => ex.clone(),
+            });
             parts.push(String::new());
         }
     }
@@ -885,10 +917,16 @@ pub fn generate(spec: &PromptSpec) -> String {
         add(&mut parts, EDIT_MODE.into());
     }
     if spec.inline_mode == Some(true) {
-        add(&mut parts, INLINE_MODE.into());
+        add(
+            &mut parts,
+            match fence {
+                Some(tag) => INLINE_MODE.replace("```openui-lang", &format!("```{tag}")),
+                None => INLINE_MODE.into(),
+            },
+        );
     }
     // No blank line before this one, as in lang-core.
-    parts.push(important_rules(root, f));
+    parts.push(important_rules(root, f, fence));
     if let Some(rules) = spec.additional_rules.as_ref().filter(|r| !r.is_empty()) {
         parts.push(String::new());
         parts.extend(rules.iter().map(|r| format!("- {r}")));

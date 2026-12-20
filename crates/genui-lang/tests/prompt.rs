@@ -96,6 +96,37 @@ fn options_and_modes() {
 }
 
 #[test]
+fn a_fence_moves_every_first_line_rule_inside_it() {
+    let options = |fence: Json| {
+        json!({
+            "bindings": true,
+            "inlineMode": true,
+            "fence": fence,
+            "examples": ["root = Card([])\n", "Here it is:\n\n```ui\nroot = Card([])\n```"]
+        })
+    };
+    let plain = system_prompt(&card(), &options(Json::Null)).unwrap();
+    assert!(plain.contains("\nAlways write the root = Card(...) statement first"));
+    assert!(plain.contains("1. root = Card(...) is the FIRST line"));
+    assert!(plain.contains("## Examples\n\nroot = Card([])\n"));
+
+    let p = system_prompt(&card(), &options(json!("ui"))).unwrap();
+    assert!(!p.contains("FIRST line") && !p.contains("\nAlways write the root"));
+    assert!(p.contains("Inside the ```ui block, always write the root = Card(...) statement"));
+    assert!(p.contains("1. The program is inside one ```ui block"));
+    // The bare example is fenced; the one that shows its own fence is not fenced twice.
+    assert!(p.contains(
+        "## Examples\n\n```ui\nroot = Card([])\n```\n\nHere it is:\n\n```ui\nroot = Card([])\n```\n"
+    ));
+    assert!(!p.contains("```openui-lang"));
+
+    for bad in ["", "a b", "ui\n", "`", "```ui"] {
+        let e = system_prompt(&card(), &options(json!(bad))).unwrap_err();
+        assert!(e.to_string().contains("fence"), "{bad:?}: {e}");
+    }
+}
+
+#[test]
 fn custom_actions_without_action_props() {
     let mut lib = card();
     lib["actions"] = json!({ "Share": { "signature": "Share(text: string)" } });

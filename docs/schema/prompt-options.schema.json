@@ -54,6 +54,11 @@
       "type": ["array", "null"],
       "items": { "type": "string" }
     },
+    "fence": {
+      "description": "The info string of the code fence a program goes in, such as \"ui\". The first-line rules then say \"inside the block\", and examples without a fence are printed in one. Default: none, OpenUI's text for a reply that is only a program.",
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z0-9._+-]+$"
+    },
     "root": {
       "description": "Spec key. The root component name the prompt names. Default when absent from both spec and options: \"Root\".",
       "type": ["string", "null"]
