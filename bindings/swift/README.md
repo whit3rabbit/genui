@@ -2,6 +2,8 @@
 
 A Swift package over genui's C ABI ([`genui.h`](../../crates/genui-ffi/include/genui.h)). The static library ships as `GenuiFFI.xcframework`, imported as the `CGenui` module. The `Genui` target wraps it in Swift types.
 
+See the [Swift guide](https://whit3rabbit.github.io/genui/swift.html) for setup and a [SwiftUI renderer](https://whit3rabbit.github.io/genui/swift.html#4-a-swiftui-renderer).
+
 ## Use
 
 ```swift

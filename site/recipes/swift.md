@@ -1,6 +1,6 @@
 ## Add to your project
 
-Use Xcode 16+ and Swift tools 6.0. Build the macOS framework first. For iOS, install the [additional targets](#ios-slices) before running the build.
+Use Xcode 16+ and Swift tools 6.0. Build the macOS framework first. For iOS, install the [additional targets](https://whit3rabbit.github.io/genui/swift.html#ios-slices) before running the build.
 
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin

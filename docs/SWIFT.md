@@ -2,7 +2,7 @@
 
 The Swift package in [`bindings/swift`](../bindings/swift) wraps genui's C ABI ([`crates/genui-ffi/include/genui.h`](../crates/genui-ffi/include/genui.h)) for SwiftUI, AppKit and UIKit apps. This guide covers getting it into an app, the API, a SwiftUI renderer with Swift 6 concurrency, and the rules the C library imposes.
 
-Related: [API.md](API.md) for the JSON shapes and error codes, [ARCHITECTURE.md](ARCHITECTURE.md) for how the C ABI and bindings sit on the core, [TESTING.md](TESTING.md) for every test suite.
+Related: [API reference](https://whit3rabbit.github.io/genui/api.html) for the JSON shapes and error codes, [Architecture](https://whit3rabbit.github.io/genui/architecture.html) for how the C ABI and bindings sit on the core, [Testing](https://whit3rabbit.github.io/genui/testing.html) for every test suite.
 
 ## 1. Package layout
 
@@ -115,7 +115,7 @@ All of it is in `Sources/Genui/Genui.swift` and `Types.swift`.
 | Member | Does |
 | --- | --- |
 | `init(specJSON:) throws` | OpenUI's library spec. Throws `.json` for bad JSON, `.library` for a rejected spec |
-| `prompt(optionsJSON:) throws -> String` | The system prompt, byte-identical to lang-core's. Options are JSON text (`tools`, `toolCalls`, `bindings`, ...; full list in [API.md](API.md)) |
+| `prompt(optionsJSON:) throws -> String` | The system prompt, byte-identical to lang-core's. Options are JSON text (`tools`, `toolCalls`, `bindings`, ...; full list in the [API reference](https://whit3rabbit.github.io/genui/api.html)) |
 | `render(_:isFinal:) throws -> RenderResult` | Renders a whole reply at once. `isFinal: false` for text still streaming |
 | `renderJSON(_:isFinal:) throws -> String` | The same, as the C library's JSON text, for a host that decodes it itself |
 | `makeStream() throws -> GenuiStream` | A stream for one reply |
@@ -132,7 +132,7 @@ Pass spec and options as the text you have. Do not round-trip them through `JSON
 | `render() -> RenderResult` | Renders what was pushed so far (not final) |
 | `finish() -> RenderResult` | Renders final. Throws `.invalidArgument` if the bytes end inside a UTF-8 sequence |
 | `setState(_ name: String, valueJSON: String)` | User input. `name` is `$` plus ASCII letters, digits or `_` (`"$sel"`); anything else throws `.invalidArgument`. `valueJSON` is any JSON text (`"\"b\""`, `"42"`); bad JSON throws `.json` |
-| `setEnv(now: Date = Date(), timeZone: TimeZone = .current, seed: UInt64 = random)`, `setEnv(json:)` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](API.md#built-in-library-functions). Call it once per stream, and again when the day changes |
+| `setEnv(now: Date = Date(), timeZone: TimeZone = .current, seed: UInt64 = random)`, `setEnv(json:)` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions). Call it once per stream, and again when the day changes |
 
 Behaviour, checked against `crates/genui-lang/src/lib.rs` and by running it:
 - Each render re-parses the whole reply, so the finished result equals `library.render(text)`.
@@ -142,7 +142,7 @@ Behaviour, checked against `crates/genui-lang/src/lib.rs` and by running it:
 
 ### Results
 
-`RenderResult` (`Codable`, `Sendable`, `Hashable`): `root: JSONValue` (`.null` when nothing renders yet), `errors: [LangError]`, `unresolved`, `orphans`, `incomplete`, `state: [String: JSONValue]`, `diagnostics: [Diagnostic]`. An `"error"` diagnostic means the parser cut or dropped something: `lib.repairPrompt(_:)` gives the message that asks the model to fix it. Shapes and error codes: [API.md](API.md).
+`RenderResult` (`Codable`, `Sendable`, `Hashable`): `root: JSONValue` (`.null` when nothing renders yet), `errors: [LangError]`, `unresolved`, `orphans`, `incomplete`, `state: [String: JSONValue]`, `diagnostics: [Diagnostic]`. An `"error"` diagnostic means the parser cut or dropped something: `lib.repairPrompt(_:)` gives the message that asks the model to fix it. Shapes and error codes: [API reference](https://whit3rabbit.github.io/genui/api.html).
 
 `LangError` has `source`, `code`, `statementId?`, `component?`, `path?`, `message`, `hint?`, `severity?`. Match on `code`. `message` and `hint` are written for the model: do not show them to users.
 
@@ -320,7 +320,7 @@ The action rules this shows:
 - **`ToAssistant` fills the composer**; the user decides whether to send it. Sending it automatically lets a reply talk to the model on the user's behalf.
 - **`OpenUrl` opens `https` only.** Every other scheme (`http`, `file`, `javascript`, custom app schemes) is dropped. A host that wants more care can show the host name and ask first.
 - **`Set` and `Reset` change only genui state** and re-render.
-- **`Run` and custom actions are refused here.** genui never fetches a `Query` or `Mutation`; wiring them to tools is the host's decision. `GenuiStream.dispatch(pointer:form:label:)` runs a click's steps in genui and returns the tool calls and events for the host to act on (API.md section 6.1).
+- **`Run` and custom actions are refused here.** genui never fetches a `Query` or `Mutation`; wiring them to tools is the host's decision. `GenuiStream.dispatch(pointer:form:label:)` runs a click's steps in genui and returns the tool calls and events for the host to act on ([runtime reference](https://whit3rabbit.github.io/genui/api.html#61-the-runtime)).
 
 ### The view
 
@@ -475,7 +475,7 @@ For hosts:
 `message` is for logs, not for users.
 
 Not everything throws:
-- Problems in the reply itself are `errors` entries in the result, not exceptions. A one-shot `render` of more than 512 KiB returns a `limit-exceeded` entry (checked); statement, depth and evaluation limits work the same way ([API.md](API.md)).
+- Problems in the reply itself are `errors` entries in the result, not exceptions. A one-shot `render` of more than 512 KiB returns a `limit-exceeded` entry (checked); statement, depth and evaluation limits work the same way ([API reference](https://whit3rabbit.github.io/genui/api.html)).
 - Decoding the C library's JSON into `RenderResult` can throw a `DecodingError`, not a `GenuiError`. A `catch let e as GenuiError` alone misses it.
 
 NUL characters: a `String` argument passed as a C string (`specJSON`, `optionsJSON`, `render`'s text, `setState`, `merge`, `validate`) is refused with `.invalidArgument` if it contains `\0`, because C would cut it there. `GenuiStream.push` passes bytes with a length, so a NUL is accepted there (checked). The same text can therefore throw through `GenuiLibrary.render` and render through a stream.
@@ -500,14 +500,14 @@ swift test
 
 To keep the build out of the checkout (for example while another session builds there), pass `--scratch-path <dir>` to `swift test`.
 
-CI: the `swift` job in `.github/workflows/ci.yml` runs on `macos-15`, installs `aarch64-apple-darwin` and `x86_64-apple-darwin`, then runs `./build-xcframework.sh && swift test`. It cannot run under `act`, so run those two commands on a Mac. No iOS slice is built in CI. More in [TESTING.md](TESTING.md).
+CI: the `swift` job in `.github/workflows/ci.yml` runs on `macos-15`, installs `aarch64-apple-darwin` and `x86_64-apple-darwin`, then runs `./build-xcframework.sh && swift test`. It cannot run under `act`, so run those two commands on a Mac. No iOS slice is built in CI. More in [Testing](https://whit3rabbit.github.io/genui/testing.html).
 
 ## 9. Not done
 
 From `bindings/swift/README.md`:
 - Release distribution (the zip and `url:` binary target in section 2).
 - iOS slices built and tested.
-- Library functions of your own. A function genui does not implement reads null with a `runtime-error`, because the C ABI has no host callback. The [built-in ones](API.md#built-in-library-functions) work.
+- Library functions of your own. A function genui does not implement reads null with a `runtime-error`, because the C ABI has no host callback. The [built-in ones](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions) work.
 - An `AsyncSequence` of frames. Today the host decides when to render (section 4).
 
 Also missing from the C ABI, so from Swift: a call that resets state to its defaults (section 4 reads them from a one-shot render instead).

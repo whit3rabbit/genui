@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/pages.yml"
+      - "AGENTS.md"
       - "README.md"
+      - "bindings/*/README.md"
       - "site/**"
       - "docs/**"
       - "bindings/typescript/**"

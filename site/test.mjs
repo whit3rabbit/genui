@@ -1,35 +1,54 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, globSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { loadGenui } from "../target/pages/assets/index.js";
-import { pages } from "./layout.mjs";
+import { docsURL, pages } from "./layout.mjs";
 
 const folder = "target/pages/";
 const read = file => readFileSync(folder + file, "utf8");
 const genui = await loadGenui(readFileSync(folder + "assets/genui_ffi.wasm"));
 const programs = JSON.parse(read("assets/examples.json"));
 
-test("README previews and documentation links point to published files and sections", () => {
+const html = new Map(pages.map(({ id }) => [id + ".html", read(id + ".html")]));
+
+function check(href, file) {
+  if (href.startsWith(docsURL)) href = href.slice(docsURL.length) || "index.html";
+  else if (href.startsWith("https://")) return;
+  const [target, hash] = href.split("#");
+  const path = target || (html.has(file) ? file : "index.html");
+  assert.ok(existsSync(folder + path), `${file} links to missing ${href}`);
+  if (hash) assert.ok(html.get(path)?.includes(`id="${hash}"`), `${file}: ${href}`);
+}
+
+test("README previews exist", () => {
   const markdown = readFileSync("README.md", "utf8");
   for (const [, path] of markdown.matchAll(/(?:src|srcset)="([^"]+)"/g)) {
     assert.ok(existsSync(path), path);
   }
-  const links = markdown.matchAll(/https:\/\/whit3rabbit\.github\.io\/genui\/([^")\s]*)/g);
-  for (const [, href] of links) {
-    const [page, hash] = href.split("#");
-    const html = read(page || "index.html");
-    if (hash) assert.ok(html.includes(`id="${hash}"`), href);
+});
+
+test("project guides and copied Markdown link to the published docs", () => {
+  const files = globSync([
+    "AGENTS.md", "README.md", "bindings/*/README.md", "crates/*/README.md",
+    "docs/**/*.md", "site/**/*.md", "target/pages/*.md",
+  ]);
+  for (const file of files) {
+    const markdown = readFileSync(file, "utf8");
+    for (const [, href] of markdown.matchAll(/(?:\]\(|href=")([^)"\s]+)/g)) {
+      if (href.startsWith(docsURL)) {
+        check(href, file);
+      } else {
+        // Code, repository instructions, licenses and third-party references stay at their source.
+        assert.doesNotMatch(href, /^https?:\/\/(?:github\.com\/whit3rabbit\/genui\/(?:blob|tree)\/[^/]+\/docs\/|whit3rabbit\.github\.io\/)/, file);
+        if (!href.startsWith("https://") && !href.endsWith("AGENTS.md") && !href.endsWith("NOTICE.md")) {
+          assert.doesNotMatch(href, /(?:^#|\.(?:md|html)(?:#|$)|(?:^|\/)docs\/)/, `${file}: ${href}`);
+        }
+      }
+    }
   }
 });
 
 test("all site assets, internal links, section anchors and search results resolve", () => {
-  const html = new Map(pages.map(({ id }) => [id + ".html", read(id + ".html")]));
-  function check(href, file) {
-    if (href.startsWith("https://")) return;
-    const [target, hash] = href.split("#");
-    assert.ok(existsSync(folder + target), `${file} links to missing ${href}`);
-    if (hash) assert.ok(html.get(target || file)?.includes(`id="${hash}"`), `${file}: ${href}`);
-  }
   for (const [file, content] of html) {
     for (const [, href] of content.matchAll(/(?:href|src|data-markdown)="([^"]+)"/g)) check(href, file);
     for (const [, name] of content.matchAll(/data-example="(\w+)"/g)) assert.ok(programs[name], name);

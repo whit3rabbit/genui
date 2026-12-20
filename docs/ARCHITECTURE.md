@@ -1,6 +1,6 @@
 # Architecture
 
-How genui turns a model's reply into the JSON a host draws, and where to look when you change it. Paths are relative to the repository root; `file:line` references were checked against the tree this was written from and drift as the code moves. The rules that must hold are in [AGENTS.md](../AGENTS.md); the JSON shapes and error codes are in [API.md](API.md); the tests are in [TESTING.md](TESTING.md).
+How genui turns a model's reply into the JSON a host draws, and where to look when you change it. Paths are relative to the repository root; `file:line` references were checked against the tree this was written from and drift as the code moves. The rules that must hold are in [AGENTS.md](../AGENTS.md); the JSON shapes and error codes are in the [API reference](https://whit3rabbit.github.io/genui/api.html); the tests are in [Testing](https://whit3rabbit.github.io/genui/testing.html).
 
 ## Layers
 
@@ -63,7 +63,7 @@ The result is `Rendered` (`document.rs:55`): `root`, `errors`, `unresolved`, `or
 - **Orphans** are `Value` statements not reachable from the entry. Reachability starts from the entry plus every `State`, `Query` and `Mutation` statement (`analyze::reach`, `analyze.rs:380`), so their references are never orphans. Without an entry there are no orphans.
 - **Unresolved** is the union of names the evaluator could not find or that closed a cycle, plus referenced names with no statement anywhere in the reachable graph.
 
-A library with `"format": "jsx"` replaces the steps from Prepare to Parse with `jsx::parse` (`jsx/parse.rs` reads markup and JavaScript in one pass, `jsx/lower.rs` turns it into the same `(name, Expr)` statements). What OpenUI Lang cannot say is `Expr::Js`, evaluated in `eval/js.rs`; no OpenUI text can produce one. Everything from the static checks on is shared. See [JSX.md](JSX.md).
+A library with `"format": "jsx"` replaces the steps from Prepare to Parse with `jsx::parse` (`jsx/parse.rs` reads markup and JavaScript in one pass, `jsx/lower.rs` turns it into the same `(name, Expr)` statements). What OpenUI Lang cannot say is `Expr::Js`, evaluated in `eval/js.rs`; no OpenUI text can produce one. Everything from the static checks on is shared. See [JSX pages](https://whit3rabbit.github.io/genui/jsx.html).
 
 ## Streaming
 
@@ -175,7 +175,7 @@ Call it once the patch has finished streaming: a half-written `root` would prune
 
 ## The system prompt
 
-`system_prompt(library, options)` (`prompt.rs:109`) is a port of lang-core's `generateSystemPrompt` in `prompt.ts`, byte for byte (tested in `tests/prompt.rs`). It is a separate path from `Library`: `PromptSpec::from_json` merges `{...library, ...options}` as raw JSON (null keys mean default) and deserializes that (`prompt.rs:91`). It reads component signatures, groups, functions, actions, tools and the mode flags, not `schema`. OpenUI's cloud mode is not ported. Option details are in [API.md](API.md).
+`system_prompt(library, options)` (`prompt.rs:109`) is a port of lang-core's `generateSystemPrompt` in `prompt.ts`, byte for byte (tested in `tests/prompt.rs`). It is a separate path from `Library`: `PromptSpec::from_json` merges `{...library, ...options}` as raw JSON (null keys mean default) and deserializes that (`prompt.rs:91`). It reads component signatures, groups, functions, actions, tools and the mode flags, not `schema`. OpenUI's cloud mode is not ported. Option details are in the [API reference](https://whit3rabbit.github.io/genui/api.html).
 
 ## genui-ffi over the core
 
@@ -190,9 +190,9 @@ Call it once the patch has finished streaming: a half-written `root` would prune
 
 The bindings sit on that ABI without native code of their own:
 
-- **Swift** (`bindings/swift`): `build-xcframework.sh` builds the static library for each Apple target into `GenuiFFI.xcframework`, exposed as the binary target `CGenui`; `Sources/Genui/Genui.swift` wraps the handles in classes whose `deinit` frees them, and `Types.swift` decodes the JSON. See [SWIFT.md](SWIFT.md).
-- **Kotlin** (`bindings/kotlin`): `crates/genui-jni` is a `cdylib` whose JNI entry points call the `genui_*` functions of `genui-ffi`'s `rlib`; strings cross as UTF-8 `byte[]`. `GenuiLibrary` and `GenuiStream` are `AutoCloseable`, and `Json.kt` reads the JSON without a dependency. See [KOTLIN.md](KOTLIN.md).
-- **TypeScript** (`bindings/typescript`): `genui_ffi.wasm` is instantiated with an empty import object (`src/index.ts:74`), so it has no way to reach the network, files, timers or the page. A panic on `wasm32-unknown-unknown` is a trap, not `GENUI_ERR_PANIC`; the wrapper marks the instance dead after a `WebAssembly.RuntimeError`. See [TYPESCRIPT.md](TYPESCRIPT.md) and [WASM.md](WASM.md).
+- **Swift** (`bindings/swift`): `build-xcframework.sh` builds the static library for each Apple target into `GenuiFFI.xcframework`, exposed as the binary target `CGenui`; `Sources/Genui/Genui.swift` wraps the handles in classes whose `deinit` frees them, and `Types.swift` decodes the JSON. See [Swift](https://whit3rabbit.github.io/genui/swift.html).
+- **Kotlin** (`bindings/kotlin`): `crates/genui-jni` is a `cdylib` whose JNI entry points call the `genui_*` functions of `genui-ffi`'s `rlib`; strings cross as UTF-8 `byte[]`. `GenuiLibrary` and `GenuiStream` are `AutoCloseable`, and `Json.kt` reads the JSON without a dependency. See [Kotlin](https://whit3rabbit.github.io/genui/kotlin.html).
+- **TypeScript** (`bindings/typescript`): `genui_ffi.wasm` is instantiated with an empty import object (`src/index.ts:74`), so it has no way to reach the network, files, timers or the page. A panic on `wasm32-unknown-unknown` is a trap, not `GENUI_ERR_PANIC`; the wrapper marks the instance dead after a `WebAssembly.RuntimeError`. See [TypeScript](https://whit3rabbit.github.io/genui/typescript.html) and [WebAssembly](https://whit3rabbit.github.io/genui/wasm.html).
 
 Rules for changing the ABI (all five places in one commit, when to bump `ABI_VERSION`) are in AGENTS.md section 4.
 

@@ -2,7 +2,7 @@
 
 The Kotlin library in [`bindings/kotlin`](../bindings/kotlin) wraps genui's C ABI ([`genui.h`](../crates/genui-ffi/include/genui.h)) through JNI. It is one jar for Android and for any JVM 11 or later, plus a native library per platform.
 
-Related: [API.md](API.md) for the JSON shapes and error codes, [SWIFT.md](SWIFT.md) for the Swift binding this one mirrors, [TESTING.md](TESTING.md) for every suite.
+Related: [API reference](https://whit3rabbit.github.io/genui/api.html) for the JSON shapes and error codes, [Swift](https://whit3rabbit.github.io/genui/swift.html) for the Swift binding this one mirrors, [Testing](https://whit3rabbit.github.io/genui/testing.html) for every suite.
 
 ## 1. Layout
 
@@ -41,7 +41,7 @@ The script finds the NDK in `ANDROID_NDK_HOME` or the newest under `$ANDROID_HOM
 
 ## 3. The API
 
-It mirrors the Swift binding ([SWIFT.md](SWIFT.md) section 3), with Kotlin names:
+It mirrors the Swift binding ([Swift API](https://whit3rabbit.github.io/genui/swift.html#3-the-api)), with Kotlin names:
 
 | Kotlin | Swift |
 | --- | --- |
@@ -49,7 +49,7 @@ It mirrors the Swift binding ([SWIFT.md](SWIFT.md) section 3), with Kotlin names
 | `Genui.merge(current, patch)` | `Genui.merge(current:patch:)` |
 | `Genui.validate(valueJson, rulesJson): ValidationResult` (`Valid`, `Invalid(rule)`, `Unchecked(rule)`) | `Genui.validate(valueJSON:rulesJSON:)` |
 | `GenuiLibrary(specJson)`, `prompt(optionsJson?)`, `render(text, isFinal = true)`, `renderJson(...)`, `makeStream()` | same |
-| `GenuiStream.push(String)`, `push(ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `setEnv(envJson)` ([clock, zone, seed](API.md#built-in-library-functions)) | same; `setEnv(json:)` |
+| `GenuiStream.push(String)`, `push(ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `setEnv(envJson)` ([clock, zone, seed](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions)) | same; `setEnv(json:)` |
 | `toolCalls()`, `toolResult(id: Long, resultJson)`, `toolError(id, message)`, `dispatch(pointer?, form?, label?)`, `invalidate(statement)`, `setField(form?, name, valueJson, componentType?)` | same, `id: UInt64` |
 | `close()` (`AutoCloseable`, use `use { }`) | `deinit` |
 | `GenuiException(code, rawCode, message)` | `GenuiError(code, message)` |
@@ -86,7 +86,7 @@ As in Swift: after a non-zero return, `genui_last_error` on the same thread hold
 
 ## 5. Errors, NUL and limits
 
-`GenuiException.code` is `INVALID_ARGUMENT`, `JSON`, `LIBRARY`, `LIMIT`, `PANIC` or `UNKNOWN` (a newer library; `rawCode` holds the number). The meanings are those of [SWIFT.md](SWIFT.md) section 7. One code is the shim's own: a result longer than a Java array (2^31 - 1 bytes) gives `LIMIT` with its own message; genui's limits keep results far below that.
+`GenuiException.code` is `INVALID_ARGUMENT`, `JSON`, `LIBRARY`, `LIMIT`, `PANIC` or `UNKNOWN` (a newer library; `rawCode` holds the number). The meanings are those of [Swift errors and limits](https://whit3rabbit.github.io/genui/swift.html#7-errors-and-limits). One code is the shim's own: a result longer than a Java array (2^31 - 1 bytes) gives `LIMIT` with its own message; genui's limits keep results far below that.
 
 A string passed as a C string (spec, options, `render`'s text, state names and values, merge input, pointers) is refused with `INVALID_ARGUMENT` if it holds a NUL. `push` passes bytes with a length, so a NUL there reaches the parser.
 

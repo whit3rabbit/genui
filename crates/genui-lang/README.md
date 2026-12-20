@@ -24,6 +24,6 @@ let merged = genui_lang::merge(&current, &patch);
 
 Passes all 59 level 1 cases of OpenUI's conformance suite. The prompt is byte-identical to OpenUI lang-core's on its shared fixture.
 
-The C ABI, and the Swift and TypeScript bindings, are in [`genui-ffi`](https://crates.io/crates/genui-ffi) and the [repository](https://github.com/whit3rabbit/genui).
+See the [Rust guide](https://whit3rabbit.github.io/genui/rust.html), the [API reference](https://whit3rabbit.github.io/genui/api.html) and the [language bindings](https://whit3rabbit.github.io/genui/#language-bindings). [`genui-ffi`](https://crates.io/crates/genui-ffi) provides the C ABI.
 
 MSRV 1.82. MIT.

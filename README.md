@@ -46,4 +46,4 @@ npm install ../genui/bindings/typescript
 
 ## License
 
-[MIT](LICENSE). genui independently implements [Thesys’s OpenUI Lang](https://github.com/thesysdev/openui). See the [OpenUI](crates/genui-lang/tests/fixtures/NOTICE.md) and [Intelligent UI](docs/libraries/NOTICE.md) notices.
+[MIT](LICENSE). genui independently implements [Thesys’s OpenUI Lang](https://github.com/thesysdev/openui). See the [OpenUI](crates/genui-lang/tests/fixtures/NOTICE.md) and [Intelligent UI](https://whit3rabbit.github.io/genui/libraries/NOTICE.md) notices.

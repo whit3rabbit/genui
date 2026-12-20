@@ -1,6 +1,6 @@
 # Component examples
 
-Try an interactive card or [browse all 50 components](library.html). Each example runs through WebAssembly in your browser. Change a control, inspect the JSON, or copy the OpenUI source into your host.
+Try an interactive card or [browse all 50 components](https://whit3rabbit.github.io/genui/library.html). Each example runs through WebAssembly in your browser. Change a control, inspect the JSON, or copy the OpenUI source into your host.
 
 ## Weather card
 
@@ -34,4 +34,4 @@ The buttons use `@Set` to update `$n`. The host passes the button's action point
 
 ## Use these in your app
 
-Load the [full spec](libraries/intelligent-ui.json) in place of the quickstart's `library.json`. Implement the component types in the chosen example using your own views. The [component library](library.html) lists the signatures. The [TypeScript renderer](TYPESCRIPT.md#7-drawing-the-tree-react) and [SwiftUI renderer](SWIFT.md#4-a-swiftui-renderer) show how to map a tree to views.
+Load the [full spec](https://whit3rabbit.github.io/genui/libraries/intelligent-ui.json) in place of the quickstart's `library.json`. Implement the component types in the chosen example using your own views. The [component library](https://whit3rabbit.github.io/genui/library.html) lists the signatures. The [TypeScript renderer](https://whit3rabbit.github.io/genui/typescript.html#7-drawing-the-tree-react) and [SwiftUI renderer](https://whit3rabbit.github.io/genui/swift.html#4-a-swiftui-renderer) show how to map a tree to views.

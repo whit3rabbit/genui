@@ -2,7 +2,7 @@
 
 The Go package in [`bindings/go`](../bindings/go) wraps genui's C ABI ([`crates/genui-ffi/include/genui.h`](../crates/genui-ffi/include/genui.h)) with cgo. It uses the standard library only.
 
-Related: [API.md](API.md) for the JSON shapes and error codes, [SWIFT.md](SWIFT.md) for the binding this one mirrors.
+Related: [API reference](https://whit3rabbit.github.io/genui/api.html) for the JSON shapes and error codes, [Swift](https://whit3rabbit.github.io/genui/swift.html) for the binding this one mirrors.
 
 ## 1. Layout
 
@@ -47,7 +47,7 @@ The module is not published, and fetching it with `go get` would not bring the a
 | `s.Push(string)`, `s.PushBytes([]byte)` | `genui_stream_push` |
 | `s.Render()`, `s.RenderJSON()`, `s.Finish()`, `s.FinishJSON()` | `genui_stream_render`, `genui_stream_finish` |
 | `s.SetState(name, valueJSON)` | `genui_stream_set_state` |
-| `s.SetEnv(envJSON)` | `genui_stream_set_env` ([clock, zone, seed](API.md#built-in-library-functions)) |
+| `s.SetEnv(envJSON)` | `genui_stream_set_env` ([clock, zone, seed](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions)) |
 | `s.ToolCalls() (*ToolCalls, error)` | `genui_stream_tool_calls` |
 | `s.ToolResult(id, resultJSON)`, `s.ToolError(id, message)` | `genui_stream_tool_result` |
 | `s.Dispatch(pointer, form)`, `s.DispatchLabel(label, form)` | `genui_stream_dispatch` (pointer NULL for `DispatchLabel`) |

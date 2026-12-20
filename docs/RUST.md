@@ -2,25 +2,25 @@
 
 How to use `genui-lang` from Rust, including the backend of a Tauri v2 app. A Rust host calls the core directly: no C ABI, no WebAssembly, no JSON round trip until you choose to make one.
 
-Related docs: [API.md](API.md) for every JSON shape and error code, [ARCHITECTURE.md](ARCHITECTURE.md) for the internals, [TYPESCRIPT.md](TYPESCRIPT.md) for `types.ts`, and the JSON Schemas in [schema/](schema).
+Related docs: [API reference](https://whit3rabbit.github.io/genui/api.html) for every JSON shape and error code, [Architecture](https://whit3rabbit.github.io/genui/architecture.html) for the internals, [TypeScript](https://whit3rabbit.github.io/genui/typescript.html) for `types.ts`, and the [JSON schemas](https://whit3rabbit.github.io/genui/api.html#json-schemas).
 
 ## Contents
 
-1. [Add the dependency](#1-add-the-dependency)
-2. [The API in one table](#2-the-api-in-one-table)
-3. [Load a library](#3-load-a-library)
-4. [Render a whole reply](#4-render-a-whole-reply)
-5. [Stream a reply](#5-stream-a-reply)
-6. [State](#6-state)
-7. [The JSON the other bindings return](#7-the-json-the-other-bindings-return)
-8. [System prompt](#8-system-prompt)
-9. [Edit mode: merge](#9-edit-mode-merge)
-10. [Validation rules](#10-validation-rules)
-11. [Custom functions: `Host`](#11-custom-functions-host)
-12. [Threads and ownership](#12-threads-and-ownership)
-13. [Performance](#13-performance)
-14. [Tauri v2](#14-tauri-v2)
-15. [Gotchas](#15-gotchas)
+1. [Add the dependency](https://whit3rabbit.github.io/genui/rust.html#1-add-the-dependency)
+2. [The API in one table](https://whit3rabbit.github.io/genui/rust.html#2-the-api-in-one-table)
+3. [Load a library](https://whit3rabbit.github.io/genui/rust.html#3-load-a-library)
+4. [Render a whole reply](https://whit3rabbit.github.io/genui/rust.html#4-render-a-whole-reply)
+5. [Stream a reply](https://whit3rabbit.github.io/genui/rust.html#5-stream-a-reply)
+6. [State](https://whit3rabbit.github.io/genui/rust.html#6-state)
+7. [The JSON the other bindings return](https://whit3rabbit.github.io/genui/rust.html#7-the-json-the-other-bindings-return)
+8. [System prompt](https://whit3rabbit.github.io/genui/rust.html#8-system-prompt)
+9. [Edit mode: merge](https://whit3rabbit.github.io/genui/rust.html#9-edit-mode-merge)
+10. [Validation rules](https://whit3rabbit.github.io/genui/rust.html#10-validation-rules)
+11. [Custom functions: `Host`](https://whit3rabbit.github.io/genui/rust.html#11-custom-functions-host)
+12. [Threads and ownership](https://whit3rabbit.github.io/genui/rust.html#12-threads-and-ownership)
+13. [Performance](https://whit3rabbit.github.io/genui/rust.html#13-performance)
+14. [Tauri v2](https://whit3rabbit.github.io/genui/rust.html#14-tauri-v2)
+15. [Gotchas](https://whit3rabbit.github.io/genui/rust.html#15-gotchas)
 
 ## 1. Add the dependency
 
@@ -47,7 +47,7 @@ genui-lang = { path = "../genui/crates/genui-lang" }
 cargo update -p indexmap --precise 2.7.1
 ```
 
-**Debug builds are slow.** Rendering is CPU work, and an unoptimized `genui-lang` is about 7 times slower (measured in [section 13](#13-performance)). During `tauri dev`, optimize dependencies only:
+**Debug builds are slow.** Rendering is CPU work, and an unoptimized `genui-lang` is about 7 times slower (measured in [section 13](https://whit3rabbit.github.io/genui/rust.html#13-performance)). During `tauri dev`, optimize dependencies only:
 
 ```toml
 # Cargo.toml of the app (or src-tauri/Cargo.toml)
@@ -64,10 +64,10 @@ Everything below is re-exported from the crate root (`crates/genui-lang/src/lib.
 | `Library` | A parsed library spec: `Library::from_json(&str)` or `Library::from_value(&serde_json::Value)`. Errors are `LibraryError` (implements `std::error::Error`) |
 | `render(text, &lib, final_, &host)` | Parse and render once. Returns `(Rendered, StateStore)` |
 | `Stream` | A reply arriving in chunks: `push`, `render`, `finish`, `set_state`, `state`, `text` |
-| `Rendered` | `root` (summary tree as `serde_json::Value`, or null), `errors`, `unresolved`, `orphans`, `incomplete`, `diagnostics` (text the parser dropped or cut, [API.md](API.md#diagnostics)). `Serialize` |
+| `Rendered` | `root` (summary tree as `serde_json::Value`, or null), `errors`, `unresolved`, `orphans`, `incomplete`, `diagnostics` (text the parser dropped or cut, [API reference](https://whit3rabbit.github.io/genui/api.html#diagnostics)). `Serialize` |
 | `StateStore` | `IndexMap<String, Value>`: `$name` to value |
 | `Document` | Lower level: `Document::parse(text, &lib, final_)`, then `initial_state`, `state_over`, `render`, `root_value` |
-| `Host`, `NoHost`, `StdHost` | Library functions. `NoHost` has none; `StdHost::new(env)` has the [59 built-in ones](API.md#built-in-library-functions), with the clock, time zone and seed in `Env` |
+| `Host`, `NoHost`, `StdHost` | Library functions. `NoHost` has none; `StdHost::new(env)` has the [59 built-in ones](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions), with the clock, time zone and seed in `Env` |
 | `system_prompt(&spec, &options)` | The system prompt for a library spec (`serde_json::Value` in, `String` out). `PromptSpec` is the parsed form |
 | `repair_prompt(text, &lib, &host)` | The next user message for a model whose finished reply has problems, or `None` |
 | `merge(current, patch)` | Edit mode: apply a patch program to a program, by statement name |
@@ -80,7 +80,7 @@ Everything below is re-exported from the crate root (`crates/genui-lang/src/lib.
 
 ## 3. Load a library
 
-The library spec is OpenUI's library JSON: `root`, `components` with signatures, `schema.$defs`, and optional `functions` and `actions` ([API.md](API.md)).
+The library spec is OpenUI's library JSON: `root`, `components` with signatures, `schema.$defs`, and optional `functions` and `actions` ([API reference](https://whit3rabbit.github.io/genui/api.html)).
 
 `Library` keeps only what validation and evaluation need. The prompt reads the original spec, so keep the parsed JSON next to it:
 
@@ -123,7 +123,7 @@ assert!(r.errors.is_empty());
 
 `final_ = true` means the reply has ended (spec section 4, rule 7): an unterminated last statement is closed, and errors such as `no-root` are reported. Pass `false` for text that is still arriving.
 
-The model writes `message` and `hint` in each error for itself. Match on `code`; do not show the text to the user ([API.md](API.md) lists the codes).
+The model writes `message` and `hint` in each error for itself. Match on `code`; do not show the text to the user ([API reference](https://whit3rabbit.github.io/genui/api.html) lists the codes).
 
 ## 5. Stream a reply
 
@@ -200,7 +200,7 @@ Output for the reply in section 4:
 {"root":{"type":"Stack","props":{"children":[...]}},"errors":[],"unresolved":[],"orphans":[],"incomplete":false,"diagnostics":[],"state":{}}
 ```
 
-This is `RenderResult` in `bindings/typescript/src/types.ts` and `render-result.schema.json` in [schema/](schema). `to_plain_json` writes whole numbers as JSON integers (`num_json` in `src/value.rs`), as the summary does.
+This is `RenderResult` in `bindings/typescript/src/types.ts` and `render-result.schema.json` in the [JSON schemas](https://whit3rabbit.github.io/genui/api.html#json-schemas). `to_plain_json` writes whole numbers as JSON integers (`num_json` in `src/value.rs`), as the summary does.
 
 ## 8. System prompt
 
@@ -212,7 +212,7 @@ let prompt = system_prompt(&g.spec, &json!({ "bindings": true }))?;
 let plain = system_prompt(&g.spec, &serde_json::Value::Null)?; // no options
 ```
 
-It takes the spec as `serde_json::Value`, not the `Library`. Options (`tools`, `toolCalls`, `bindings`, `editMode`, `inlineMode`, `preamble`, `examples`, `additionalRules`, ...) are listed in [API.md](API.md) and `prompt-options.schema.json`. The output is byte-identical to OpenUI lang-core's on the shared fixture (`tests/prompt.rs`). It follows the key order of the spec, which `preserve_order` keeps; do not round-trip the spec through a type that sorts keys.
+It takes the spec as `serde_json::Value`, not the `Library`. Options (`tools`, `toolCalls`, `bindings`, `editMode`, `inlineMode`, `preamble`, `examples`, `additionalRules`, ...) are listed in the [API reference](https://whit3rabbit.github.io/genui/api.html) and `prompt-options.schema.json`. The output is byte-identical to OpenUI lang-core's on the shared fixture (`tests/prompt.rs`). It follows the key order of the spec, which `preserve_order` keeps; do not round-trip the spec through a type that sorts keys.
 
 ## 9. Edit mode: merge
 
@@ -635,7 +635,7 @@ The guards in `types.ts` go by shape, so a plain data object shaped like `{type,
 
 ### Actions are data
 
-genui never makes a tool call or opens a URL. The host decides what each step does, and may refuse; `Stream::dispatch` (API.md section 6.1) can run the steps for it and return the effects as events. An action prop is `{ "actions": [{ "action", "args" }] }`; for `Button("Inc", Action([@Set($n, $n + 1), @Reset($n), @OpenUrl("https://x.test"), @ToAssistant("hi", {a: 1})]), "primary", @CopyToClipboard("t"))` with `$n = 1` the steps are:
+genui never makes a tool call or opens a URL. The host decides what each step does, and may refuse; `Stream::dispatch` ([runtime reference](https://whit3rabbit.github.io/genui/api.html#61-the-runtime)) can run the steps for it and return the effects as events. An action prop is `{ "actions": [{ "action", "args" }] }`; for `Button("Inc", Action([@Set($n, $n + 1), @Reset($n), @OpenUrl("https://x.test"), @ToAssistant("hi", {a: 1})]), "primary", @CopyToClipboard("t"))` with `$n = 1` the steps are:
 
 | Step | `args` | Suggested handling |
 | --- | --- | --- |

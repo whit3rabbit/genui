@@ -4,7 +4,7 @@ Start with one component and a fixed reply. Once you can draw the result, replac
 
 ## Save the library
 
-Download <a href="library.json" download>library.json</a> to your app's working directory. This library lets the model write a single `Text` component. Its signature teaches the model how to call it, and the schema checks the argument.
+Download <a href="https://whit3rabbit.github.io/genui/library.json" download>library.json</a> to your app's working directory. This library lets the model write a single `Text` component. Its signature teaches the model how to call it, and the schema checks the argument.
 
 ```json
 {
@@ -57,14 +57,14 @@ function draw(root, container) {
 
 ## Connect a model
 
-Generate the [system prompt](API.md#5-prompt-options) from your library. Start with a whole reply in OpenUI Lang. If you also need prose, use the [fenced block recipe](INTEGRATING.md#5-find-the-program-in-the-reply).
+Generate the [system prompt](https://whit3rabbit.github.io/genui/api.html#5-prompt-options) from your library. Start with a whole reply in OpenUI Lang. If you also need prose, use the [fenced block recipe](https://whit3rabbit.github.io/genui/integrating.html#5-find-the-program-in-the-reply).
 
 Keep one stream per reply. Call `push` for each chunk and `render` for a partial frame. Call `finish` at the end and after each state change. A new push after `finish` clears the previous reply and its state.
 
 ## Add controls
 
-For an interactive page, switch from this one-component spec to the [Intelligent UI library](libraries/intelligent-ui.json). The slider below writes to `$seats`. The evaluator recomputes the price each time you move it.
+For an interactive page, switch from this one-component spec to the [Intelligent UI library](https://whit3rabbit.github.io/genui/libraries/intelligent-ui.json). The slider below writes to `$seats`. The evaluator recomputes the price each time you move it.
 
 <!-- demo:slider -->
 
-See the [integration guide](INTEGRATING.md#8-state) for how to connect a native control to the same state.
+See the [integration guide](https://whit3rabbit.github.io/genui/integrating.html#8-state) for how to connect a native control to the same state.

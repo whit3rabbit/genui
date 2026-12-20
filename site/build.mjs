@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
-import { layers, layout, pages } from "./layout.mjs";
+import { docsURL, layers, layout, pages } from "./layout.mjs";
 import { catalog } from "./catalog.mjs";
 
 const read = path => readFileSync(path, "utf8");
@@ -60,16 +60,17 @@ git clone https://github.com/whit3rabbit/genui.git ../genui
     if (id !== "c") {
       body = body.replace("## First render", `## First render
 
-Save the [quickstart library](library.json) as \`library.json\` in your working directory. This example prints the [expected text node](quickstart.html#draw-the-result).`);
+Save the [quickstart library](${docsURL}library.json) as \`library.json\` in your working directory. This example prints the [expected text node](${docsURL}quickstart.html#draw-the-result).`);
     }
   }
   const plain = body.replace(/<!-- demo:(\w+) -->/g, (_, name) => {
     const program = programs[name] ??= read(`site/examples/${name}.oui`).trim();
     return `\`\`\`openui\n${program}\n\`\`\``;
   })
-    .replace("<!-- picker -->", "[Browse the interactive component library](library.html)")
+    .replace("<!-- picker -->", `[Browse the interactive component library](${docsURL}library.html)`)
     .replace("<!-- languages -->", pages.filter(p => p.group === "Languages")
-      .map(p => `- [${p.title}](${p.id}.html)`).join("\n"));
+      .map(p => `- [${p.title}](${docsURL}${p.id}.html)`).join("\n"))
+    .replace(/\]\((\.\.\/[^)]+)\)/g, (_, href) => `](${link(href)})`);
   write(`${id}.md`, `# ${title}\n\n${plain}`);
   return { source, body };
 }
@@ -79,9 +80,12 @@ function link(href) {
     const kind = (href.startsWith("../bindings/") || href.endsWith("/")) ? "tree" : "blob";
     return `https://github.com/whit3rabbit/genui/${kind}/main/${href.slice(3)}`;
   }
-  if (href === "schema") return "api.html#json-schemas";
-  if (href === "libraries/README.md") return "library.html";
-  return href.replace(/^([A-Z]+)\.md/, (_, id) => id.toLowerCase() + ".html");
+  // Published Markdown travels with the reader. HTML links also need to work on localhost.
+  if (href.startsWith(docsURL)) {
+    const path = href.slice(docsURL.length);
+    return !path || path.startsWith("#") ? "index.html" + path : path;
+  }
+  return href;
 }
 
 function html(body) {

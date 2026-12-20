@@ -1,6 +1,6 @@
 # genui for Python
 
-`ctypes` over genui's C ABI, standard library only, CPython 3.9 or later. The guide is [docs/PYTHON.md](../../docs/PYTHON.md).
+`ctypes` over genui's C ABI, standard library only, CPython 3.9 or later. See the [Python guide](https://whit3rabbit.github.io/genui/python.html).
 
 ```bash
 ./build-lib.sh                               # builds the shared library into genui/
