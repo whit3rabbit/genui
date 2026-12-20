@@ -1,6 +1,7 @@
 import { icon } from "./icons.mjs";
 
 const repo = "https://github.com/whit3rabbit/genui";
+export const docsURL = "https://whit3rabbit.github.io/genui/";
 const groups = {
   "Getting started": [
     ["index", "Introduction", "book"],

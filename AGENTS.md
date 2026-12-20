@@ -1,6 +1,17 @@
 # AGENTS.md: genui
 
-genui is OpenUI Lang 1.1 in Rust, with a C ABI and bindings for Swift, TypeScript (WebAssembly) and Python (`ctypes`). Start with [README.md](README.md) and the [API reference](docs/API.md); the full documentation is in [docs/](docs/README.md) (ARCHITECTURE.md for internals, API.md for the wire format and JSON schemas, TESTING.md for every suite). This file holds the rules and the lessons for changing it.
+genui implements OpenUI Lang 1.1 in Rust with a C ABI and bindings for Swift, TypeScript (WebAssembly), Python, Go and Kotlin.
+
+[Documentation](https://whit3rabbit.github.io/genui/) · [Quickstart](https://whit3rabbit.github.io/genui/quickstart.html) · [Examples](https://whit3rabbit.github.io/genui/components.html) · [API reference](https://whit3rabbit.github.io/genui/api.html) · [Architecture](https://whit3rabbit.github.io/genui/architecture.html) · [Testing](https://whit3rabbit.github.io/genui/testing.html)
+
+## Documentation
+
+- Link readers to `https://whit3rabbit.github.io/genui/` and the relevant page or section. Use the lowercase HTML route from `site/layout.mjs`. Keep source paths in build commands and links to code, licenses and upstream projects.
+- Keep `README.md` short. Include the use case, install commands and links to live examples. Refresh both themes in `docs/screenshots/` when the pictured examples change.
+- Edit guides in `docs/*.md`, introductory pages in `site/*.md` and first-render snippets in `site/recipes/`. The build generates the sidebar, search index and downloadable Markdown. Never edit `target/pages/` by hand.
+- Keep the [component catalog](https://whit3rabbit.github.io/genui/library.html) and [WASM picker](https://whit3rabbit.github.io/genui/wasm.html#component-library) in sync with `docs/libraries/intelligent-ui.json`. Update `site/catalog.mjs` and `site/assets/components.js` together. The five interactive cards use `site/examples/*.oui`.
+- Run `sh bindings/typescript/build-wasm.sh`, `node site/build.mjs` and `node --test site/test.mjs` from the root. The [preview guide](https://whit3rabbit.github.io/genui/testing.html#11-documentation-site) covers prerequisites and local serving.
+- GitHub Pages uses GitHub Actions. `.github/workflows/pages.yml` builds and tests relevant pull requests and deploys `target/pages/` from `main`. After publishing, check the Documentation run and the live pages you changed.
 
 ## 1. Invariants
 
@@ -18,18 +29,18 @@ genui is OpenUI Lang 1.1 in Rust, with a C ABI and bindings for Swift, TypeScrip
 | --- | --- |
 | `crates/genui-lang/src/` | `lexer`, `parser`, `prepare` (fences, comments), `document` (statements, entry, `Rendered`), `analyze` (validation against the library), `eval` (evaluator, budget, summary JSON), `library`, `rules` (validation rules, the regex translation), `stdfn/` (`StdHost`: the 59 Intelligent UI functions, the app's clock, zone and seed), `jsx/` (JSX pages: `parse` reads markup and the JavaScript subset, `lower` turns it into the same statements, `prompt`; chosen by the spec's `format` key) and `eval/js.rs` (its operations, `Expr::Js`), `prompt` (system prompt, port of lang-core's `prompt.ts`), `runtime` (`Stream::dispatch`, `tool_calls`, `tool_result`, form fields), `merge`, `serialize`, `value` (runtime values, `size_capped`, `string_cost`), `number` (ECMA-262 number conversions), `collate` (`@Sort`'s `localeCompare` approximation), `error` (the section 8.3 error object), `diagnostics` (what the parser dropped or cut), `repair` (the request that asks the model to fix it) |
 | `crates/genui-lang/tests/` | `conformance.rs` (OpenUI fixtures), `prompt.rs`, `limits.rs`, `jsx.rs` (JSX and OpenUI pairs), `diagnostics.rs`, `state_defaults.rs`, `random.rs` (seeded random inputs; env `GENUI_RANDOM_CASES`, `GENUI_RANDOM_TRACE`, `GENUI_RANDOM_ONLY`) |
-| `crates/genui-lang/tests/fixtures/` | Vendored from thesysdev/openui at commit `5d0d1f51`, MIT (`NOTICE.md`). Do not edit; re-vendor (docs/TESTING.md section 9). |
+| `crates/genui-lang/tests/fixtures/` | Vendored from thesysdev/openui at commit `5d0d1f51`, MIT (`NOTICE.md`). [Re-vendor the fixtures](https://whit3rabbit.github.io/genui/testing.html#9-re-vendoring-the-openui-fixtures) instead of editing them. |
 | `crates/genui-lang/tests/fixtures/intelligent-ui/`, `docs/libraries/` | Intelligent UI function recordings, examples and spec, from openui `b8aa7986` (MIT). Not in the published crate |
 | `crates/genui-ffi/src/lib.rs` | The C ABI. Every entry point runs inside `guard` (`catch_unwind`, thread-local last error) |
 | `crates/genui-ffi/src/wasm.rs` | `genui_alloc` and `genui_dealloc`, wasm builds only. Kept out of `lib.rs` because `tests/abi.rs` matches `lib.rs` exports against the header |
 | `crates/genui-ffi/include/genui.h` | Hand-written header and contract. `tests/abi.rs` checks that exports equal declarations, and the version and codes; `tests/c_smoke.rs` compiles `tests/c/smoke.c` against it with `-Werror`; `tests/surface.rs` calls every entry point through the C symbols |
-| `bindings/typescript/` | `src/index.ts` (loader and wrapper), `src/types.ts` (JSON types), `src/copilotkit.ts` (CopilotKit adapter, no React import; the React part is in docs/COPILOTKIT.md and docs/patches/), `build-wasm.sh`, `test/{genui,copilotkit}.test.ts` |
+| `bindings/typescript/` | `src/index.ts` (loader and wrapper), `src/types.ts` (JSON types), `src/copilotkit.ts` (CopilotKit adapter, no React import), [React recipe](https://whit3rabbit.github.io/genui/copilotkit.html#3-the-react-recipe), `docs/patches/`, `build-wasm.sh`, `test/{genui,copilotkit}.test.ts` |
 | `crates/genui-jni/src/lib.rs` | JNI entry points (`Java_io_github_whit3rabbit_genui_Native_*`) over the `genui_*` functions, a `cdylib`. Raw JNI through the function table by index, no `jni` crate |
 | `bindings/kotlin/` | `src/main/kotlin/io/github/whit3rabbit/genui/{Genui,Types,Json,Native}.kt`, `build-native.sh` (`host`, `android`), `android-test.sh` (JUnit on ART), `src/test/.../GenuiTest.kt` |
 | `bindings/swift/` | `Package.swift` (binary target `CGenui`), `build-xcframework.sh`, `Sources/Genui/{Genui,Types}.swift`, `Tests/GenuiTests` (Swift Testing) |
 | `bindings/python/` | `genui/__init__.py` (`ctypes` loader and wrapper), `genui/_types.py` (JSON `TypedDict`s), `build-lib.sh` (shared library into `genui/`), `examples/eval_local.py` (scores a local model in each format, loopback only by default), `tests/{test_genui,test_eval_local}.py` (`unittest`) |
 | `bindings/go/` | cgo over the C ABI: `genui.go` (cgo directives naming `<repo>/target/release/libgenui_ffi.a`, wrapper), `types.go` (JSON types), `build.sh`, `genui_test.go`. Not in CI yet |
-| `.github/workflows/` | `ci.yml` (jobs `test`, `msrv`, `typescript` on Linux; `swift` on macOS; callable by `publish.yml`), `publish.yml` (crates.io on `v*` tags from `main`; the `CARGO_REGISTRY_TOKEN` secret if set, else trusted publishing) |
+| `.github/workflows/` | `ci.yml` (Linux and macOS checks), `pages.yml` (documentation), `publish.yml` (CI and crates.io on `v*` tags from `main`, using `CARGO_REGISTRY_TOKEN` if set or trusted publishing) |
 
 ## 3. Commands
 
@@ -53,7 +64,7 @@ cargo test --locked
 GENUI_RANDOM_CASES=100000 cargo test --locked --release -p genui-lang --test random
 ```
 
-The Linux CI jobs also run under `act`; the commands are in `docs/TESTING.md` section 10. Run each job with `-j <job>`: the `swift` job needs macOS and cannot run there.
+Run the [Linux jobs locally](https://whit3rabbit.github.io/genui/testing.html#run-linux-jobs-locally) with `act -j <job>`. The `swift` job needs macOS.
 
 Keep workflow docs in sync. `docs/TESTING.md` sections 10 to 12 cover CI, Pages and publishing. Update the relevant section and README links when changing a workflow.
 
@@ -67,7 +78,7 @@ To add a function, change all of these in the same commit:
 5. Its entry in `_SIGNATURES` and a method in `bindings/python/genui/__init__.py`, and a test.
 6. A method in `bindings/go/genui.go`, and a test.
 7. A `Java_io_github_whit3rabbit_genui_Native_*` function in `crates/genui-jni/src/lib.rs`, its `external` declaration in `bindings/kotlin/.../Native.kt`, a method in `Genui.kt`, and a test.
-8. The C ABI table in `docs/API.md` section 6 and the export table in `docs/WASM.md`.
+8. The [C ABI table](https://whit3rabbit.github.io/genui/api.html#6-c-abi-reference) in `docs/API.md` and the [export table](https://whit3rabbit.github.io/genui/wasm.html#exports) in `docs/WASM.md`.
 
 Bump `ABI_VERSION`, `GENUI_ABI_VERSION`, `ABI_VERSION` in `index.ts`, `ABI_VERSION` in `bindings/python/genui/__init__.py`, and `EXPECTED_ABI_VERSION` in `bindings/kotlin/.../Genui.kt` when a meaning or a JSON shape changes. A new function alone does not bump it.
 
@@ -126,13 +137,13 @@ Ownership rules hold everywhere:
 - **`genui_alloc` aligns to 8** because out slots are written as pointers (`*mut *mut c_char`). It was 1 before; dlmalloc hid that by returning 8-aligned blocks anyway, so the TypeScript alignment test passes either way and guards the promise only. Keep `genui_dealloc`'s layout equal to `genui_alloc`'s.
 - **`is_final` is a Rust `bool`.** A wasm host passing anything but 0 or 1 is undefined behaviour; nothing checks it.
 - **The module declares no memory maximum**, and a host cannot add one to a memory the module defines. Only the engine caps it. Running out of memory inside a call traps.
-- **The wasm build is many times slower than native** (6.2 s against 0.14 s on a 100-statement program the budget stops, measured 2026-12-06; `docs/WASM.md`). The budget counts steps, not time, so time limits must come from the host (a Worker it can terminate).
+- **The wasm build is many times slower than native** (6.2 s against 0.14 s on a 100-statement program the budget stops, [measured 2026-12-06](https://whit3rabbit.github.io/genui/wasm.html#4-security-properties)). The budget counts steps, not time, so time limits must come from the host (a Worker it can terminate).
 - **Pointers come back to JavaScript as signed `i32`.** Past 2 GiB they are negative; use `>>> 0` on every pointer or length a call returns (`alloc` and `check` in `bindings/typescript/src/index.ts`). Slots are read with `getUint32`, which is already unsigned.
 - **A Rust host re-exporting the C ABI must `pub use genui_ffi;`**, or its staticlib contains none of the `genui_*` symbols.
 
 ### Bindings
 
-- **Node 22 type stripping does not support `using`**, and does not strip under `node_modules`. Tests and examples use `try`/`finally` with `free()`; the `.ts` package exports work only from a symlinked install. Next.js (Turbopack) is the opposite: it needs a copied `file:` install (docs/COPILOTKIT.md). A consumer's `tsc` needs `allowImportingTsExtensions` and `esnext.disposable`.
+- **Node 22 type stripping does not support `using`**, and does not strip under `node_modules`. Tests and examples use `try`/`finally` with `free()`; the `.ts` package exports work only from a symlinked install. Next.js (Turbopack) is the opposite: it needs a copied `file:` install ([Next.js setup](https://whit3rabbit.github.io/genui/copilotkit.html#2-install-nextjs)). A consumer's `tsc` needs `allowImportingTsExtensions` and `esnext.disposable`.
 - **`build-wasm.sh` copies from `<repo>/target`** and ignores `CARGO_TARGET_DIR`.
 - **A SwiftPM path dependency's identity is the folder name**: consumers write `.product(name: "Genui", package: "swift")`.
 - **`build-xcframework.sh` deletes the xcframework before rebuilding.** A concurrent `swift build` of a dependent package then fails with "does not contain a binary artifact".
@@ -145,11 +156,11 @@ Ownership rules hold everywhere:
 - **Kotlin data classes generate their own `toString`**, overriding the sealed parent's: `JsonValue` writes JSON through `toJson()`, not `toString()`.
 - **Kotlin overloads:** inside `GenuiStream`, a top-level `dispatch(json)` loses to the member `dispatch(pointer, ...)`. The decoders are named `decode*`.
 - **NUL:** every C-string argument refuses a NUL in every binding, but `push` sends bytes with a length, so a NUL in a pushed chunk reaches the parser.
-- **Tauri:** `pub` `#[tauri::command]` functions cannot live in the crate root `lib.rs` (E0255); `OpenerExt::open_url` from Rust ignores the opener capability scope, so the host's own `https` check is the only one (docs/RUST.md).
+- **Tauri:** `pub` `#[tauri::command]` functions cannot live in the crate root `lib.rs` (E0255); `OpenerExt::open_url` from Rust ignores the opener capability scope, so the host's own `https` check is the only one ([Tauri actions](https://whit3rabbit.github.io/genui/rust.html#actions-are-data)).
 
 ### Tests
 
 - **`GENUI_RANDOM_ONLY=N` with N at or above `GENUI_RANDOM_CASES`** runs nothing and passes. Re-vendoring fixtures changes what the even case numbers generate, so copy a failing input into a test, not just its number.
 - **An unchecked validation result counts as "partial" in `conformance.rs`**, not a failure. Read the `--nocapture` summary after touching `rules.rs`.
 - **The 100,000-case random pass runs in release**, where overflow checks are off; only the 3000 debug cases check them.
-- **The binding conformance tests compare error codes only**, not `statementId`; level 2 (`interactions.json`) runs in Rust (`conformance.rs`, `interactions`), Swift and TypeScript; the binding replays find components from the statement text in `input.oui`. Gaps are listed in docs/TESTING.md section 8.
+- **The binding conformance tests compare error codes only**, not `statementId`; level 2 (`interactions.json`) runs in Rust (`conformance.rs`, `interactions`), Swift and TypeScript; the binding replays find components from the statement text in `input.oui`. See [known gaps](https://whit3rabbit.github.io/genui/testing.html#8-known-gaps).

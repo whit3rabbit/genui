@@ -32,4 +32,4 @@ gradle test                    # runs ./build-native.sh host first, then JUnit o
 ./android-test.sh              # the JUnit suite on a device or emulator, on ART
 ```
 
-Needs Rust, JDK 17 and Gradle 9 to build (the jar runs on Java 11+) (no wrapper is committed). Guide: [docs/KOTLIN.md](../../docs/KOTLIN.md).
+Needs Rust, JDK 17 and Gradle 9 to build (the jar runs on Java 11+) (no wrapper is committed). See the [Kotlin guide](https://whit3rabbit.github.io/genui/kotlin.html).

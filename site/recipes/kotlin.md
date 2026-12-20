@@ -12,7 +12,7 @@ In a single-module app, add this line inside `dependencies` in `build.gradle.kts
 implementation(files("../genui/bindings/kotlin/build/libs/genui-0.4.0.jar"))
 ```
 
-Launch the JVM with `-Djava.library.path=../genui/bindings/kotlin/native/host` from the app directory. Android needs a separate native build for each ABI, described [below](#2-getting-it-into-an-app).
+Launch the JVM with `-Djava.library.path=../genui/bindings/kotlin/native/host` from the app directory. Android needs a separate native build for each ABI, described [below](https://whit3rabbit.github.io/genui/kotlin.html#2-getting-it-into-an-app).
 
 ## First render
 

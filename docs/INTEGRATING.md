@@ -2,25 +2,25 @@
 
 This guide takes a chat app from no generative UI to a working interactive card. It covers the decisions you make once (how the model delivers UI, which components exist, which actions run), then gives the same recipe in Rust, Swift, TypeScript and C.
 
-The per-language references go deeper: [RUST.md](RUST.md) (and Tauri), [SWIFT.md](SWIFT.md), [TYPESCRIPT.md](TYPESCRIPT.md), [WASM.md](WASM.md). Every field, code and option is in [API.md](API.md).
+The per-language references go deeper: [Rust](https://whit3rabbit.github.io/genui/rust.html) (and Tauri), [Swift](https://whit3rabbit.github.io/genui/swift.html), [TypeScript](https://whit3rabbit.github.io/genui/typescript.html), [WebAssembly](https://whit3rabbit.github.io/genui/wasm.html). Every field, code and option is in the [API reference](https://whit3rabbit.github.io/genui/api.html).
 
 Each recipe in section 13 was compiled and run against this repository (2026-12-20) with the library and reply in sections 3 and 5. The Rust, Swift and TypeScript recipes print the same result; the C one prints the whole JSON.
 
 ## Contents
 
-1. [The plan](#1-the-plan)
-2. [Choose how the model delivers UI](#2-choose-how-the-model-delivers-ui)
-3. [Write the component library](#3-write-the-component-library)
-4. [Generate the system prompt](#4-generate-the-system-prompt)
-5. [Find the program in the reply](#5-find-the-program-in-the-reply)
-6. [Render while streaming, then keep a stream](#6-render-while-streaming-then-keep-a-stream)
-7. [Draw the tree](#7-draw-the-tree)
-8. [State](#8-state)
-9. [Actions](#9-actions)
-10. [Errors](#10-errors)
-11. [Limits and threads](#11-limits-and-threads)
-12. [Test checklist](#12-test-checklist)
-13. [Recipes](#13-recipes): [Rust](#rust), [Swift](#swift), [TypeScript](#typescript), [C](#c), [other languages](#other-languages)
+1. [The plan](https://whit3rabbit.github.io/genui/integrating.html#1-the-plan)
+2. [Choose how the model delivers UI](https://whit3rabbit.github.io/genui/integrating.html#2-choose-how-the-model-delivers-ui)
+3. [Write the component library](https://whit3rabbit.github.io/genui/integrating.html#3-write-the-component-library)
+4. [Generate the system prompt](https://whit3rabbit.github.io/genui/integrating.html#4-generate-the-system-prompt)
+5. [Find the program in the reply](https://whit3rabbit.github.io/genui/integrating.html#5-find-the-program-in-the-reply)
+6. [Render while streaming, then keep a stream](https://whit3rabbit.github.io/genui/integrating.html#6-render-while-streaming-then-keep-a-stream)
+7. [Draw the tree](https://whit3rabbit.github.io/genui/integrating.html#7-draw-the-tree)
+8. [State](https://whit3rabbit.github.io/genui/integrating.html#8-state)
+9. [Actions](https://whit3rabbit.github.io/genui/integrating.html#9-actions)
+10. [Errors](https://whit3rabbit.github.io/genui/integrating.html#10-errors)
+11. [Limits and threads](https://whit3rabbit.github.io/genui/integrating.html#11-limits-and-threads)
+12. [Test checklist](https://whit3rabbit.github.io/genui/integrating.html#12-test-checklist)
+13. [Recipes](https://whit3rabbit.github.io/genui/integrating.html#13-recipes): [Rust](https://whit3rabbit.github.io/genui/integrating.html#rust), [Swift](https://whit3rabbit.github.io/genui/integrating.html#swift), [TypeScript](https://whit3rabbit.github.io/genui/integrating.html#typescript), [C](https://whit3rabbit.github.io/genui/integrating.html#c), [other languages](https://whit3rabbit.github.io/genui/integrating.html#other-languages)
 
 ## 1. The plan
 
@@ -56,7 +56,7 @@ Rules that save time:
 - **List the components in `schema.properties`.** Without it every `$defs` entry is a component, helper definitions included (`Node`, `ActionExpression` below).
 - **Controls take `$binding<T>`.** A prop printed `value: $binding<number>` in the signature is bindable: a `$name` argument there stays a binding (`{"$binding": "$name"}`) that your view reads and writes. Type the prop's schema with the value's type.
 - **Actions take `ActionExpression`.** A prop whose schema is `{"$ref": "#/$defs/ActionExpression"}` accepts `@ToAssistant(...)`, `Action([...])` and the other steps, which come back as data.
-- **Mind the loose checks.** `"type": "integer"` accepts 1.5, and `enum` is checked only on a final render (API.md section 1).
+- **Mind the loose checks.** `"type": "integer"` accepts 1.5, and `enum` is checked only on a final render ([library spec](https://whit3rabbit.github.io/genui/api.html#1-the-library-spec)).
 
 The library every recipe below uses, `library.json`:
 
@@ -121,11 +121,11 @@ Generate it once at startup from the spec and append it to your own system promp
 | `builtinActions` | The steps your app runs, such as `["ToAssistant", "Set", "Reset"]` | The prompt then never teaches a step you would ignore. Keep it equal to your dispatcher (section 9) |
 | `preamble` | Your own first paragraph | Without `fence`, the default says the entire reply must be OpenUI Lang. Say when to draw a card, and name the same fence as `fence` |
 | `fence` | The info string you draw, such as `"ui"` | OpenUI's text is for a reply that is only a program and says `root` is the first line. Small models follow that and leave the fence out, so the card shows as code. Also give `examples` a whole reply with its fence, next to one that needs no card |
-| `examples` | One or two programs for your library | Models copy them. Each must render with no errors (section 12). To see whether they help, score your model with and without them ([PYTHON.md](PYTHON.md) section 7) |
+| `examples` | One or two programs for your library | Models copy them. Each must render with no errors (section 12). To see whether they help, score your model with and without them ([local model evaluation](https://whit3rabbit.github.io/genui/python.html#7-measuring-a-local-model)) |
 | `additionalRules` | Short rules of your own | For example "at most one fence per reply" |
 | `actions` | A step that works differently in your app, such as `{"ToAssistant": {"signature": "ToAssistant(message: string)", "description": "Fills the message box; the person decides whether to send it"}}` | OpenUI's text says `@ToAssistant` sends the message and can carry hidden context. Leave the step out of `builtinActions` too, and your line replaces that text instead of contradicting it. This replaces the spec's own `actions`, so repeat any you need |
 
-All options are in API.md section 5 and [schema/prompt-options.schema.json](schema/prompt-options.schema.json).
+See the [prompt options](https://whit3rabbit.github.io/genui/api.html#5-prompt-options) and [schema/prompt-options.schema.json](https://whit3rabbit.github.io/genui/schema/prompt-options.schema.json).
 
 Measure the prompt with your model's tokenizer, not by bytes. The four-component library above gives about 7 KB of prompt text. A card prompt is paid on every request, so an app that only sometimes wants cards can put it behind a setting.
 
@@ -165,7 +165,7 @@ A `push` after `finish` starts a new reply and clears all state, so use one stre
 
 ## 7. Draw the tree
 
-A render returns `{root, errors, unresolved, orphans, incomplete, diagnostics, state}`. `root` is a tree of `{type, props}` nodes (the JSON shapes are in API.md section 2). Map each `type` to one of your views:
+A render returns `{root, errors, unresolved, orphans, incomplete, diagnostics, state}`. `root` is a tree of `{type, props}` nodes (the JSON shapes are in the [render result](https://whit3rabbit.github.io/genui/api.html#2-the-render-result)). Map each `type` to one of your views:
 
 - **Draw a closed set.** Look `type` up in your own table and skip anything else. Do not build views by name.
 - **Check every prop again.** genui checks props against your schema, but the summary has no type tags, and the state your app writes is not validated. Treat a wrong-typed prop as missing.
@@ -185,7 +185,7 @@ Your app owns the person's input. genui keeps it only inside a stream:
 
 ## 9. Actions
 
-A button's action arrives as `{"actions": [{"action": "<name>", "args": [...]}]}`. You can run the steps yourself, or hand the click to genui's runtime (API.md section 6.1): `dispatch` with the action's JSON pointer runs `@Set`, `@Reset` and `@Run` in order against the stream's state, returns `@ToAssistant`, `@OpenUrl` and custom actions as events, and returns tool calls for `Query` and `Mutation` that your app makes and answers with `tool_result`. Either way genui makes no call and opens nothing: the policy below is still yours, applied to the events and tool calls. Allow a short list and ignore the rest:
+A button's action arrives as `{"actions": [{"action": "<name>", "args": [...]}]}`. You can run the steps yourself, or hand the click to genui's runtime ([runtime reference](https://whit3rabbit.github.io/genui/api.html#61-the-runtime)): `dispatch` with the action's JSON pointer runs `@Set`, `@Reset` and `@Run` in order against the stream's state, returns `@ToAssistant`, `@OpenUrl` and custom actions as events, and returns tool calls for `Query` and `Mutation` that your app makes and answers with `tool_result`. Either way genui makes no call and opens nothing: the policy below is still yours, applied to the events and tool calls. Allow a short list and ignore the rest:
 
 | Step | Suggested policy |
 | --- | --- |
@@ -207,13 +207,13 @@ Match on `code`, never on `message`. Show neither `message` nor `hint` to the pe
 - **Typical codes.** `unknown-component` (not in your library), `type-mismatch` (an argument does not fit its prop; a component whose required prop failed is dropped, never silently), `missing-required`, `parse-failed`.
 - **Also check** `orphans` (statements nothing references; they do not render), `unresolved` (names never defined) and `incomplete` (the text ended mid-statement).
 
-All codes are listed in API.md section 3.
+All codes are listed in the [error reference](https://whit3rabbit.github.io/genui/api.html#3-errors).
 
 ## 11. Limits and threads
 
-- Every input is bounded (512 KiB of program, 200,000 evaluation steps, and the other [evaluation limits](ARCHITECTURE.md#limits-and-the-evaluation-budget)). Each limit reports an error; nothing hangs.
+- Every input is bounded (512 KiB of program, 200,000 evaluation steps, and the other [evaluation limits](https://whit3rabbit.github.io/genui/architecture.html#limits-and-the-evaluation-budget)). Each limit reports an error; nothing hangs.
 - A library is safe to share across threads. A stream is used by one thread or task at a time.
-- The WebAssembly build is many times slower than native, and the step budget counts work, not time. In a browser, run genui in a Worker you can terminate (TYPESCRIPT.md section 3).
+- The WebAssembly build is many times slower than native, and the step budget counts work, not time. In a browser, run genui in a Worker you can terminate ([Web Workers](https://whit3rabbit.github.io/genui/typescript.html#in-a-web-worker-recommended-for-long-replies)).
 - The library spec is parsed once. Keep the loaded library for the life of the app.
 
 ## 12. Test checklist
@@ -242,7 +242,7 @@ Expected output: the text `Tip at 18%: 18`, the slider bound to `$bill`, and a d
 
 ### Rust
 
-Install: `cargo add genui-lang` and `cargo add serde_json --features preserve_order`. More: [RUST.md](RUST.md).
+Install: `cargo add genui-lang` and `cargo add serde_json --features preserve_order`. More: [Rust](https://whit3rabbit.github.io/genui/rust.html).
 
 ```rust
 use genui_lang::{system_prompt, Library, NoHost, Stream, Value};
@@ -307,11 +307,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`reply.get(..end)` skips cuts inside a multi-byte character. A real stream's chunks are whole strings, so it needs no such check. For a Tauri app, run this in the backend and send the JSON to the webview (RUST.md section 14).
+`reply.get(..end)` skips cuts inside a multi-byte character. A real stream's chunks are whole strings, so it needs no such check. For a Tauri app, run this in the backend and send the JSON to the webview ([Tauri integration](https://whit3rabbit.github.io/genui/rust.html#14-tauri-v2)).
 
 ### Swift
 
-Install: build the xcframework from a checkout and add `bindings/swift` as a path dependency. More: [SWIFT.md](SWIFT.md), including a SwiftUI renderer.
+Install: build the xcframework from a checkout and add `bindings/swift` as a path dependency. More: [Swift](https://whit3rabbit.github.io/genui/swift.html), including a SwiftUI renderer.
 
 ```swift
 import Foundation
@@ -365,11 +365,11 @@ for step in kids[2].component!.props["action"]!.actionSteps ?? [] {
 }
 ```
 
-The force unwraps keep the recipe short. A real renderer treats each missing or wrong-typed prop as "skip this node" (section 7). `GenuiStream` is not `Sendable`: keep each one on one actor (SWIFT.md section 4).
+The force unwraps keep the recipe short. A real renderer treats each missing or wrong-typed prop as "skip this node" (section 7). `GenuiStream` is not `Sendable`: keep each one on one actor ([SwiftUI renderer](https://whit3rabbit.github.io/genui/swift.html#4-a-swiftui-renderer)).
 
 ### TypeScript
 
-Install: build the WebAssembly module from a checkout and `npm install` the package by path. Node 22.18 or later runs this file directly. More: [TYPESCRIPT.md](TYPESCRIPT.md), including browsers, Workers and a React renderer.
+Install: build the WebAssembly module from a checkout and `npm install` the package by path. Node 22.18 or later runs this file directly. More: [TypeScript](https://whit3rabbit.github.io/genui/typescript.html), including browsers, Workers and a React renderer.
 
 ```ts
 import { readFile } from "node:fs/promises";
@@ -439,7 +439,7 @@ To type-check it with `tsc`, use `lib: ["es2022", "dom", "esnext.disposable"]` a
 
 ### C
 
-Install: `cargo build --release -p genui-ffi --lib` gives `target/release/libgenui_ffi.a`. The header is [`crates/genui-ffi/include/genui.h`](../crates/genui-ffi/include/genui.h). More: API.md section 6.
+Install: `cargo build --release -p genui-ffi --lib` gives `target/release/libgenui_ffi.a`. The header is [`crates/genui-ffi/include/genui.h`](../crates/genui-ffi/include/genui.h). More: [C ABI reference](https://whit3rabbit.github.io/genui/api.html#6-c-abi-reference).
 
 ```c
 #include <stdio.h>
@@ -551,4 +551,4 @@ On Linux, add `-lgcc_s -lutil -lrt -lpthread -ldl` (`crates/genui-ffi/tests/c_sm
 
 ### Other languages
 
-Python, Go and Kotlin have their own bindings ([PYTHON.md](PYTHON.md), [GO.md](GO.md), [KOTLIN.md](KOTLIN.md)). Anything else with a C FFI (C#, Java's FFM, Zig) can call `genui.h` the same way as the C recipe: JSON strings in, JSON strings out, a per-thread last error, and `genui_string_free` for every returned string. A host that can load WebAssembly but not native code can drive `genui_ffi.wasm` directly ([WASM.md](WASM.md)). The routes without a binding here are not tested in this repository.
+Python, Go and Kotlin have their own bindings ([Python](https://whit3rabbit.github.io/genui/python.html), [Go](https://whit3rabbit.github.io/genui/go.html), [Kotlin](https://whit3rabbit.github.io/genui/kotlin.html)). Anything else with a C FFI (C#, Java's FFM, Zig) can call `genui.h` the same way as the C recipe: JSON strings in, JSON strings out, a per-thread last error, and `genui_string_free` for every returned string. A host that can load WebAssembly but not native code can drive `genui_ffi.wasm` directly ([WebAssembly](https://whit3rabbit.github.io/genui/wasm.html)). The routes without a binding here are not tested in this repository.

@@ -1,6 +1,6 @@
 # <img src="site/assets/mark.svg" width="36" height="36" align="absmiddle" alt=""> genui
 
-**[Documentation](https://whit3rabbit.github.io/genui/)** · **[Live examples](https://whit3rabbit.github.io/genui/components.html)** · **[Preview all 50 components](https://whit3rabbit.github.io/genui/wasm.html#component-library)** · [API reference](https://whit3rabbit.github.io/genui/api.html) · [Changelog](CHANGELOG.md)
+**[Documentation](https://whit3rabbit.github.io/genui/)** · **[Live examples](https://whit3rabbit.github.io/genui/components.html)** · **[Preview all 50 components](https://whit3rabbit.github.io/genui/wasm.html#component-library)** · [API reference](https://whit3rabbit.github.io/genui/api.html) · [Changelog](https://github.com/whit3rabbit/genui/blob/main/CHANGELOG.md)
 
 genui is a Rust library that turns a model's reply into interactive cards, charts and forms in your chat app. A user can change the number of seats on a pricing card and see the new total without another model call.
 
@@ -46,4 +46,4 @@ npm install ../genui/bindings/typescript
 
 ## License
 
-[MIT](LICENSE). genui independently implements [Thesys’s OpenUI Lang](https://github.com/thesysdev/openui). See the [OpenUI](crates/genui-lang/tests/fixtures/NOTICE.md) and [Intelligent UI](docs/libraries/NOTICE.md) notices.
+[MIT](LICENSE). genui independently implements [Thesys’s OpenUI Lang](https://github.com/thesysdev/openui). See the [OpenUI](crates/genui-lang/tests/fixtures/NOTICE.md) and [Intelligent UI](https://whit3rabbit.github.io/genui/libraries/NOTICE.md) notices.

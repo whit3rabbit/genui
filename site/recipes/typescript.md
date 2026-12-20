@@ -10,7 +10,7 @@ npm install ../genui/bindings/typescript
 
 ## First render
 
-Save as `hello.mts` and run `node hello.mts`. For a browser, use the [browser loader](#browser) instead of Node's file APIs.
+Save as `hello.mts` and run `node hello.mts`. For a browser, use the [browser loader](https://whit3rabbit.github.io/genui/typescript.html#browser) instead of Node's file APIs.
 
 ```ts
 import { readFile } from "node:fs/promises";

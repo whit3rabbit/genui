@@ -4,15 +4,15 @@
 
 ## Component library
 
-The [Intelligent UI spec](libraries/intelligent-ui.json) defines 50 components and 59 functions. Load the spec once and reuse the library across renders. WebAssembly returns the component tree. Your host draws each node and handles user input.
+The [Intelligent UI spec](https://whit3rabbit.github.io/genui/libraries/intelligent-ui.json) defines 50 components and 59 functions. Load the spec once and reuse the library across renders. WebAssembly returns the component tree. Your host draws each node and handles user input.
 
 <!-- picker -->
 
-The [component catalog](libraries/README.md) covers every component. The previews use a small browser renderer for these examples. Your app can choose its own views and styling.
+The [component catalog](https://whit3rabbit.github.io/genui/library.html) covers every component. The previews use a small browser renderer for these examples. Your app can choose its own views and styling.
 
 ### Load all components
 
-After [building the module](#1-building), use the TypeScript package in a Node ES module. The spec ships alongside the binary so apps with a custom library can skip it.
+After [building the module](https://whit3rabbit.github.io/genui/wasm.html#1-building), use the TypeScript package in a Node ES module. The spec ships alongside the binary so apps with a custom library can skip it.
 
 ```ts
 import { readFile } from "node:fs/promises";
@@ -30,13 +30,13 @@ try {
 }
 ```
 
-For a browser, serve both files with your app and use the [browser loader](TYPESCRIPT.md#browser). Pass the spec text to `genui.library`. For a raw WASM host, pass the same JSON to `genui_library_new`.
+For a browser, serve both files with your app and use the [browser loader](https://whit3rabbit.github.io/genui/typescript.html#browser). Pass the spec text to `genui.library`. For a raw WASM host, pass the same JSON to `genui_library_new`.
 
 ### Related guides
 
-- [TYPESCRIPT.md](TYPESCRIPT.md): the TypeScript wrapper (`bindings/typescript/src/index.ts`), which is the reference client of the protocol below.
-- [API.md](API.md): every JSON shape (library spec, render result, error codes, validation, prompt options).
-- [ARCHITECTURE.md](ARCHITECTURE.md): how parsing, streaming, state and the evaluation budget work inside.
+- [TypeScript](https://whit3rabbit.github.io/genui/typescript.html): the TypeScript wrapper (`bindings/typescript/src/index.ts`), which is the reference client of the protocol below.
+- [API reference](https://whit3rabbit.github.io/genui/api.html): every JSON shape (library spec, render result, error codes, validation, prompt options).
+- [Architecture](https://whit3rabbit.github.io/genui/architecture.html): how parsing, streaming, state and the evaluation budget work inside.
 
 Numbers on this page were measured on 2026-12-06 on macOS arm64 with rustc 1.98.1 and Node 22.22.3. Commands are given so you can measure again.
 
@@ -138,7 +138,7 @@ One memory, named `memory`, and 24 functions. The signatures below were read fro
 
 `genui_alloc` and `genui_dealloc` live in [`crates/genui-ffi/src/wasm.rs`](../crates/genui-ffi/src/wasm.rs) and exist only when `target_family = "wasm"`. They are not in `genui.h`. Everything else is `crates/genui-ffi/src/lib.rs`, the same code a native host links.
 
-Return codes (`rc`) are those of the header: `0` OK, `1` invalid argument, `2` JSON, `3` library, `4` limit. `5` (`GENUI_ERR_PANIC`) cannot occur in wasm (section 5). The meaning of each function and its JSON is in [API.md](API.md) and the header's comments.
+Return codes (`rc`) are those of the header: `0` OK, `1` invalid argument, `2` JSON, `3` library, `4` limit. `5` (`GENUI_ERR_PANIC`) cannot occur in wasm (section 5). The meaning of each function and its JSON is in the [API reference](https://whit3rabbit.github.io/genui/api.html) and the header's comments.
 
 Wasm features: the `--release` build's `target_features` section lists `bulk-memory`, `bulk-memory-opt`, `multivalue`, `mutable-globals`, `nontrapping-fptoint`, `reference-types` and `sign-ext` (the `wasm` build strips that section; the code is compiled for the same target). Node 22, Deno and Bun compiled it (section 6). An engine without one of these features refuses to compile the module.
 
@@ -227,8 +227,8 @@ JavaScript receives `i32` results as signed numbers. A pointer at or above 2 GiB
 
 - **No I/O.** With no imports, the module has no way to call anything outside itself: no files, network, clock, randomness or host functions. It can only compute on its own memory and return.
 - **Memory isolation.** The module can read and write only its own linear memory. Each instance has its own memory, so two instances share nothing. What it can see is what you copied in.
-- **The same limits as native.** The code is the same, so the same bounds apply: 512 KiB of source, 4,096 statements, nesting depth, 200,000 evaluation steps, 10,000 array items, 128 levels of evaluation ([evaluation limits](ARCHITECTURE.md#limits-and-the-evaluation-budget)). A render of text over 512 KiB returns `0` with a `limit-exceeded` error entry in the result, not `GENUI_ERR_LIMIT`; `genui_stream_push` and `genui_merge` return `GENUI_ERR_LIMIT`.
-- **Actions are data.** As natively, `Query`, `Mutation` and actions come back in the JSON and are never run. The module runs the [built-in library functions](API.md#built-in-library-functions); there is no host callback for others, so those give `null` and a `runtime-error` entry.
+- **The same limits as native.** The code is the same, so the same bounds apply: 512 KiB of source, 4,096 statements, nesting depth, 200,000 evaluation steps, 10,000 array items, 128 levels of evaluation ([evaluation limits](https://whit3rabbit.github.io/genui/architecture.html#limits-and-the-evaluation-budget)). A render of text over 512 KiB returns `0` with a `limit-exceeded` error entry in the result, not `GENUI_ERR_LIMIT`; `genui_stream_push` and `genui_merge` return `GENUI_ERR_LIMIT`.
+- **Actions are data.** As natively, `Query`, `Mutation` and actions come back in the JSON and are never run. The module runs the [built-in library functions](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions); there is no host callback for others, so those give `null` and a `runtime-error` entry.
 
 What a host should still limit:
 

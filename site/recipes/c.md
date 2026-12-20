@@ -8,7 +8,7 @@ Build the archive in the checkout. Add its header directory to your include path
 
 ## First render
 
-Save this as `hello.c`. It embeds the [quickstart library](library.json) so you can run it without a file reader.
+Save this as `hello.c`. It embeds the [quickstart library](https://whit3rabbit.github.io/genui/library.json) so you can run it without a file reader.
 
 ```c
 #include <stdio.h>
@@ -51,4 +51,4 @@ cc -std=c11 -I ../genui/crates/genui-ffi/include hello.c \
 
 ## Ownership
 
-Free each returned JSON string with `genui_string_free`. Free libraries with `genui_library_free` and streams with `genui_stream_free`. Read errors on the calling thread before the next genui call. See the [C ABI reference](API.md#6-c-abi-reference) and the [streaming recipe](INTEGRATING.md#c).
+Free each returned JSON string with `genui_string_free`. Free libraries with `genui_library_free` and streams with `genui_stream_free`. Read errors on the calling thread before the next genui call. See the [C ABI reference](https://whit3rabbit.github.io/genui/api.html#6-c-abi-reference) and the [streaming recipe](https://whit3rabbit.github.io/genui/integrating.html#c).

@@ -91,4 +91,4 @@ A value shown in prose becomes part of the Markdown: `{name}` with `*` in it can
 
 ## Limits
 
-The source size, the evaluation budget, and the array and string limits are the ones every page has ([ARCHITECTURE.md](ARCHITECTURE.md)). In addition: 96 levels of nesting, 512 operators in one chain, 128 levels once functions are copied in, 64 statements in a function body, and 200,000 copied nodes in total. Passing one gives `limit-exceeded` or `unsupported-syntax`, never a partial value.
+The source size, the evaluation budget, and the array and string limits are the ones every page has ([Architecture](https://whit3rabbit.github.io/genui/architecture.html)). In addition: 96 levels of nesting, 512 operators in one chain, 128 levels once functions are copied in, 64 statements in a function body, and 200,000 copied nodes in total. Passing one gives `limit-exceeded` or `unsupported-syntax`, never a partial value.

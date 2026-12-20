@@ -1,6 +1,6 @@
 # Testing genui
 
-How genui is tested, and how to run, extend and debug each suite. What the code does is in [ARCHITECTURE.md](ARCHITECTURE.md); the C ABI in [API.md](API.md); the bindings in [SWIFT.md](SWIFT.md), [TYPESCRIPT.md](TYPESCRIPT.md) and [WASM.md](WASM.md).
+How genui is tested, and how to run, extend and debug each suite. What the code does is in [Architecture](https://whit3rabbit.github.io/genui/architecture.html); the C ABI in the [API reference](https://whit3rabbit.github.io/genui/api.html); the bindings in [Swift](https://whit3rabbit.github.io/genui/swift.html), [TypeScript](https://whit3rabbit.github.io/genui/typescript.html) and [WebAssembly](https://whit3rabbit.github.io/genui/wasm.html).
 
 ## 1. The suites
 
@@ -25,7 +25,7 @@ Times were measured on 2026-12-06 on an Apple M4 Max (14 cores), macOS, cargo an
 | Whole workspace | All of the above except the long random pass | `cargo test --locked` | 3.1 s warm, 8.4 s cold; 144 tests | C compiler |
 | TypeScript (34) | The wasm module imports nothing, 49 conformance cases, prompt, streaming, errors, no leaks, 8-aligned buffers; the CopilotKit adapter (17) | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
 | TypeScript types | `tsc` over `src/` | `cd bindings/typescript && npm run typecheck` (CI: `npx --yes --package typescript@5.8.3 tsc -p .`) | 1.0 s | `tsc` (5.8.3 here) |
-| Kotlin (14) | The same 49 conformance cases, prompt, streaming, the runtime, errors, the JSON reader, through JNI | `cd bindings/kotlin && gradle test`; on a device or emulator `./android-test.sh` | 1 to 2 s warm | JDK 17, Gradle 9; for Android the NDK, `adb` and the Android Rust targets ([KOTLIN.md](KOTLIN.md)) |
+| Kotlin (14) | The same 49 conformance cases, prompt, streaming, the runtime, errors, the JSON reader, through JNI | `cd bindings/kotlin && gradle test`; on a device or emulator `./android-test.sh` | 1 to 2 s warm | JDK 17, Gradle 9; for Android the NDK, `adb` and the Android Rust targets ([Kotlin](https://whit3rabbit.github.io/genui/kotlin.html)) |
 | Swift (13) | The same 49 conformance cases, prompt, streaming, errors through the xcframework | `cd bindings/swift && ./build-xcframework.sh && swift test` | `swift test` 2 to 3 s; the xcframework script 1.7 s warm, its two release builds 9.4 s cold | macOS, Xcode 16 or later, `aarch64-apple-darwin` and `x86_64-apple-darwin` targets |
 
 All of these passed on the date above. The `--locked` flag matches CI: a stale `Cargo.lock` fails instead of being rewritten.
@@ -208,7 +208,7 @@ Without a C compiler the test fails; it never skips.
 - A click sends state and form values; links open only over `https:`; queries and mutations reach only their own allowlist; host failures land in the snapshot.
 - `free` with a frame or a tool call pending, and memory flat over many replies.
 
-The React recipe in [COPILOTKIT.md](COPILOTKIT.md) is **not** in CI: it needs React and CopilotKit. It ran in a clone of OpenIntelligentUI on 2026-12-18. Re-run it there after changing `copilotkit.ts` or the recipe, which is also in `docs/patches/openintelligentui.patch`: keep the two equal.
+The React recipe in [CopilotKit](https://whit3rabbit.github.io/genui/copilotkit.html) is **not** in CI: it needs React and CopilotKit. It ran in a clone of OpenIntelligentUI on 2026-12-18. Re-run it there after changing `copilotkit.ts` or the recipe, which is also in `docs/patches/openintelligentui.patch`: keep the two equal.
 
 `build-wasm.sh` copies from `target/wasm32-unknown-unknown/wasm/` under the repo root, so it does not follow `CARGO_TARGET_DIR`.
 
@@ -283,7 +283,7 @@ Other tests of this release: `tests/jsx.rs` (a JSX and an OpenUI Lang program mu
 | `typescript` | ubuntu-22.04 | clippy for wasm32 (`src/wasm.rs` compiles only there), Node 22, `npm test`, `tsc` 5.8.3 through `npx` |
 | `swift` | macos-15 | `./build-xcframework.sh && swift test` |
 
-**Documentation.** The separate [Pages workflow](../.github/workflows/pages.yml) builds the WebAssembly module and renders the Markdown with Pandoc on Ubuntu 24.04. It runs `node --test site/test.mjs` against the generated files. The tests check local links and search targets, render the quickstart and all 50 component examples, and verify state changes in the interactive cards. Pull requests affecting the docs or their inputs run the build and tests. Only `main` can deploy. See [Documentation site](#11-documentation-site) for the local commands and Pages setup.
+**Documentation.** The separate [Pages workflow](../.github/workflows/pages.yml) builds the WebAssembly module and renders the Markdown with Pandoc on Ubuntu 24.04. It runs `node --test site/test.mjs` against the generated files. The tests check documentation URLs in project Markdown, generated pages and search results, render the quickstart and all 50 component examples, and verify state changes in the interactive cards. Pull requests affecting the docs or their inputs run the build and tests. Only `main` can deploy. See [Documentation site](https://whit3rabbit.github.io/genui/testing.html#11-documentation-site) for the local commands and Pages setup.
 
 **MSRV pin.** `rust-version` is 1.82. The committed lock resolves `indexmap` 2.14, which needs 1.85, so the job pins 2.7.1 in its own checkout. It checks genui's code against 1.82, not the lock, and runs without `--locked`. Never commit that pin. AGENTS.md notes that 1.82 uses the old test-binary layout, so a layout bug shows only on stable.
 
@@ -349,7 +349,7 @@ crates.io sets up trusted publishing only for a crate that exists, so the first 
 
 After that, a release is:
 1. Bump `version` in both places in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, then bump `bindings/typescript/package.json`, `bindings/kotlin/build.gradle.kts` and the versions quoted in `docs/RUST.md`, `docs/KOTLIN.md`, `docs/TESTING.md` and `site/recipes/kotlin.md`.
-2. Add the version to [CHANGELOG.md](../CHANGELOG.md).
+2. Add the version to [CHANGELOG.md](https://github.com/whit3rabbit/genui/blob/main/CHANGELOG.md).
 3. Commit.
 4. Push `main`, then `git tag v<version>` and push the tag.
 5. After the crates are published, create the GitHub release from the changelog entry.

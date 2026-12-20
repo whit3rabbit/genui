@@ -4,6 +4,8 @@ OpenUI Lang 1.1 in WebAssembly: genui's C ABI ([`genui.h`](../../crates/genui-ff
 
 The module imports nothing, so it has no access to the network, files, timers or the page. `test/genui.test.ts` checks that.
 
+See the [TypeScript guide](https://whit3rabbit.github.io/genui/typescript.html) for Node, browsers, bundlers and Web Workers.
+
 ## Use
 
 ```ts
@@ -37,9 +39,9 @@ genui.validate("", { required: true });         // { result: "invalid", rule: "r
 
 ## Intelligent UI components
 
-`npm run build:wasm` also copies the [Intelligent UI spec](../../docs/libraries/intelligent-ui.json) and its MIT notice. To enable all 50 components and 59 functions, load `genui/intelligent-ui.json` as the library spec. In Node, use `await readFile(new URL(import.meta.resolve("genui/intelligent-ui.json")), "utf8")` with `readFile` from `node:fs/promises`. In a browser, serve the JSON alongside the WASM file.
+`npm run build:wasm` also copies the [Intelligent UI spec](https://whit3rabbit.github.io/genui/libraries/intelligent-ui.json) and its MIT notice. To enable all 50 components and 59 functions, load `genui/intelligent-ui.json` as the library spec. In Node, use `await readFile(new URL(import.meta.resolve("genui/intelligent-ui.json")), "utf8")` with `readFile` from `node:fs/promises`. In a browser, serve the JSON alongside the WASM file.
 
-See the [loading example](../../docs/WASM.md#load-all-components). Your app supplies the views for the returned component tree.
+See the [loading example](https://whit3rabbit.github.io/genui/wasm.html#load-all-components). Your app supplies the views for the returned component tree.
 
 ## Content Security Policy
 

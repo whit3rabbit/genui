@@ -5,9 +5,9 @@
 Tested on 2026-12-18 with `@copilotkit/react-core` 1.55.2-next.1 inside [OpenIntelligentUI](https://github.com/CopilotKit/OpenIntelligentUI) at `a8bb8e3`: vitest with the real provider and chat, a production `next build`, and a browser session against a scripted agent. **Not tested:** a live model, so how well a model writes programs through this tool is unknown. CopilotKit's v2 API is a prerelease here; check the recipe again when you upgrade.
 
 Related docs:
-- [TYPESCRIPT.md](TYPESCRIPT.md): the wrapper, loading the module, Content Security Policy.
-- [INTEGRATING.md](INTEGRATING.md): choosing a library, prompts, actions, errors.
-- [API.md](API.md): JSON shapes, error codes, action semantics.
+- [TypeScript](https://whit3rabbit.github.io/genui/typescript.html): the wrapper, loading the module, Content Security Policy.
+- [Integration guide](https://whit3rabbit.github.io/genui/integrating.html): choosing a library, prompts, actions, errors.
+- [API reference](https://whit3rabbit.github.io/genui/api.html): JSON shapes, error codes, action semantics.
 
 ## 1. How it fits
 
@@ -23,7 +23,7 @@ Related docs:
 | Export | Purpose |
 | --- | --- |
 | `GENUI_TOOL_NAME` | `"renderGenui"`. One string argument, `program` |
-| `agentContext(lib, options?)` | `{ description, value }` for `useAgentContext`. `options` are the [prompt options](API.md) |
+| `agentContext(lib, options?)` | `{ description, value }` for `useAgentContext`. `options` are the [prompt options](https://whit3rabbit.github.io/genui/api.html) |
 | `checkProgram(lib, program)` | The handler's answer. Errors are JSON with an `instruction`, at most 20 errors, and the undefined names |
 | `GenuiReply(lib, host)` | One tool call on screen: `update`, `subscribe`, `getSnapshot`, `dispatch`, `setState`, `setField`, `invalidate`, `free` |
 | `promptText(event)` | A `continue_conversation` event as message text. `GenuiReply` already calls it |
@@ -39,7 +39,7 @@ Related docs:
 
 2. Add genui to `package.json` as a **copied** dependency, `"genui": "file:../genui/bindings/typescript"`, and install. With pnpm's `link:`, `next build` (Turbopack) could not resolve `genui/copilotkit`, because the symlink leaves the project root. A copy does not follow changes: after updating genui, reinstall and copy the `.wasm` file again. They must come from the same build.
 3. The package ships TypeScript. Set `transpilePackages: ["genui"]` in `next.config.ts` and `"allowImportingTsExtensions": true` in `tsconfig.json` (without it, TS5097).
-4. If the page has a Content Security Policy, `script-src` needs `'wasm-unsafe-eval'` ([TYPESCRIPT.md](TYPESCRIPT.md) section 9). OpenIntelligentUI's page has none.
+4. If the page has a Content Security Policy, `script-src` needs `'wasm-unsafe-eval'` ([Content Security Policy](https://whit3rabbit.github.io/genui/typescript.html#9-content-security-policy)). OpenIntelligentUI's page has none.
 
 ## 3. The React recipe
 
@@ -366,7 +366,7 @@ Keep `schema.properties`: without it, every entry of `$defs` becomes a component
 
 ## 4. OpenIntelligentUI
 
-[`patches/openintelligentui.patch`](patches/openintelligentui.patch) holds everything: the recipe above with its test, the config edits of section 2, and the agent's router. It applies to commit `a8bb8e3` and expects genui checked out next to it (`genui/` and `OpenIntelligentUI/` in one folder), because genui is not on npm.
+[`patches/openintelligentui.patch`](https://whit3rabbit.github.io/genui/patches/openintelligentui.patch) holds everything: the recipe above with its test, the config edits of section 2, and the agent's router. It applies to commit `a8bb8e3` and expects genui checked out next to it (`genui/` and `OpenIntelligentUI/` in one folder), because genui is not on npm.
 
 From the `OpenIntelligentUI` folder:
 
@@ -396,7 +396,7 @@ pnpm install --no-frozen-lockfile
 ## 6. Behaviour and limits
 
 - **Controls are inactive while the program streams.** Draw them disabled until `snapshot.interactive`.
-- **Parsing runs on the main thread.** Frames wait at least 16 ms and four times the last render's duration, so a slow program leaves the page usable, but one render cannot be interrupted. The evaluation budget counts steps, not time ([WASM.md](WASM.md)).
+- **Parsing runs on the main thread.** Frames wait at least 16 ms and four times the last render's duration, so a slow program leaves the page usable, but one render cannot be interrupted. The evaluation budget counts steps, not time ([WebAssembly](https://whit3rabbit.github.io/genui/wasm.html)).
 - **A trap kills the shared module instance.** Every reply on the page then reports an error until a reload. The recipe does not reload the module.
 - **A program with errors stays on screen.** The model is told to call the tool again, which draws a second reply below the first.
 - **`@ToAssistant`'s message and context are fixed at the click.** A `@Set` earlier in the same action changes `$variables` in the event, not a context already built from them.

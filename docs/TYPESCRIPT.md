@@ -3,10 +3,10 @@
 `bindings/typescript` runs genui in JavaScript: the C ABI compiled to WebAssembly (`genui_ffi.wasm`) plus a small TypeScript wrapper (`src/index.ts`) and the JSON types (`src/types.ts`). It works in Node, browsers, Web Workers and bundled apps. A webview that renders what a Rust backend parsed (Tauri) needs only the types.
 
 Related docs:
-- [API.md](API.md): every JSON shape (library spec, render result, summary tree, error codes, prompt options).
-- [WASM.md](WASM.md): the raw module, its exports, the memory protocol, building, non-JS hosts.
-- [ARCHITECTURE.md](ARCHITECTURE.md): how streaming, state and limits work inside.
-- [TESTING.md](TESTING.md): all test suites and CI.
+- [API reference](https://whit3rabbit.github.io/genui/api.html): every JSON shape (library spec, render result, summary tree, error codes, prompt options).
+- [WebAssembly](https://whit3rabbit.github.io/genui/wasm.html): the raw module, its exports, the memory protocol, building, non-JS hosts.
+- [Architecture](https://whit3rabbit.github.io/genui/architecture.html): how streaming, state and limits work inside.
+- [Testing](https://whit3rabbit.github.io/genui/testing.html): all test suites and CI.
 
 ## 1. What to use
 
@@ -15,7 +15,7 @@ Related docs:
 | Node server | `loadGenui` with the file's bytes |
 | Browser page, CSP allows `'wasm-unsafe-eval'` | `loadGenui`, best inside a Web Worker |
 | Browser page, CSP forbids WebAssembly | Parse on the server (Node or Rust), send the JSON, type it with `genui/types` |
-| Tauri webview | Parse in Rust (`genui-lang`, see [RUST.md](RUST.md)), type the event payload with `genui/types` |
+| Tauri webview | Parse in Rust (`genui-lang`, see [Rust](https://whit3rabbit.github.io/genui/rust.html)), type the event payload with `genui/types` |
 
 The module imports nothing: no network, files, timers, or page access. `test/genui.test.ts` checks that `WebAssembly.Module.imports` is empty.
 
@@ -29,7 +29,7 @@ cd bindings/typescript
 sh build-wasm.sh          # or: npm run build:wasm
 ```
 
-`build-wasm.sh` runs `cargo rustc -p genui-ffi --lib --profile wasm --target wasm32-unknown-unknown --crate-type cdylib` from the workspace root and copies the result to `bindings/typescript/genui_ffi.wasm` (git-ignored, about 1.6 MiB). The `wasm` profile in the root `Cargo.toml` is size-optimised with LTO and `panic = "abort"`. Details of the build and the exports: [WASM.md](WASM.md).
+`build-wasm.sh` runs `cargo rustc -p genui-ffi --lib --profile wasm --target wasm32-unknown-unknown --crate-type cdylib` from the workspace root and copies the result to `bindings/typescript/genui_ffi.wasm` (git-ignored, about 1.6 MiB). The `wasm` profile in the root `Cargo.toml` is size-optimised with LTO and `panic = "abort"`. Details of the build and the exports: [WebAssembly](https://whit3rabbit.github.io/genui/wasm.html).
 
 ### The package today
 
@@ -41,13 +41,13 @@ sh build-wasm.sh          # or: npm run build:wasm
 | --- | --- |
 | `genui` | `./src/index.ts` (the wrapper; re-exports everything in `types.ts`) |
 | `genui/types` | `./src/types.ts` (types and guards only, no wasm) |
-| `genui/copilotkit` | `./src/copilotkit.ts` (genui as a CopilotKit tool, [COPILOTKIT.md](COPILOTKIT.md)) |
+| `genui/copilotkit` | `./src/copilotkit.ts` (genui as a CopilotKit tool, [CopilotKit](https://whit3rabbit.github.io/genui/copilotkit.html)) |
 | `genui/genui_ffi.wasm` | `./genui_ffi.wasm` |
-| `genui/intelligent-ui.json` | Optional [Intelligent UI library](WASM.md#component-library) with 50 components and 59 functions |
+| `genui/intelligent-ui.json` | Optional [Intelligent UI library](https://whit3rabbit.github.io/genui/wasm.html#component-library) with 50 components and 59 functions |
 
 What that means for a consumer:
 - **Node** 22.18 or later runs the `.ts` files directly (type stripping, `engines` in `package.json`). Node refuses to strip types under `node_modules`, so a copy inside `node_modules` will not load. A symlink (what `npm install <path>` and workspaces create) works, because Node resolves it to the real path. Checked with a symlink on Node 22.22.
-- **Bundlers** (Vite, esbuild, webpack with a TS loader) compile the `.ts` like your own code. Next.js with Turbopack is the exception to the symlink advice above: it needs a copied `file:` install ([COPILOTKIT.md](COPILOTKIT.md) section 2).
+- **Bundlers** (Vite, esbuild, webpack with a TS loader) compile the `.ts` like your own code. Next.js with Turbopack is the exception to the symlink advice above: it needs a copied `file:` install ([Next.js installation](https://whit3rabbit.github.io/genui/copilotkit.html#2-install-nextjs)).
 - **`tsc`** type-checks the package's `.ts` files with your settings. It needs `allowImportingTsExtensions` (the sources import `./types.ts`; without it you get TS5097), and `Symbol.dispose` in your `lib` (`esnext.disposable`, or `@types/node` that declares it; without it you get TS2550). It also needs `dom` in your `lib` for `WebAssembly` and `BufferSource`, even in a Node project with `@types/node` 22 (without it, TS2503 and TS2304). Both `moduleResolution: "nodenext"` and `"bundler"` pass. `src/` uses only erasable syntax, so `erasableSyntaxOnly` consumers are fine.
 
 ## 3. Loading
@@ -102,7 +102,7 @@ Resolving `?url` through the package's `exports` entry has not been tried in thi
 
 ### In a Web Worker (recommended for long replies)
 
-Every `render()` re-parses the whole reply (see [ARCHITECTURE.md](ARCHITECTURE.md)), so frame cost grows with the reply. Up to the 512 KiB limit that can take noticeable time on the main thread. In a worker it never blocks input or paint. The worker owns the instance; the page sends text in and gets `RenderResult` JSON back (structured clone).
+Every `render()` re-parses the whole reply (see [Architecture](https://whit3rabbit.github.io/genui/architecture.html)), so frame cost grows with the reply. Up to the 512 KiB limit that can take noticeable time on the main thread. In a worker it never blocks input or paint. The worker owns the instance; the page sends text in and gets `RenderResult` JSON back (structured clone).
 
 The message types, shared by both sides:
 
@@ -241,7 +241,7 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 | `render()` | `RenderResult` | Renders what was pushed so far (not final) |
 | `finish()` | `RenderResult` | Renders as final and marks the reply ended. Throws `invalidArgument` if the bytes end inside a UTF-8 character |
 | `setState(name: string, value: Json)` | `void` | User input. `name` includes the `$` and is `$` plus ASCII letters, digits or `_`; anything else throws `invalidArgument`. Program defaults never overwrite it |
-| `setEnv(env: Env)` | `void` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](API.md#built-in-library-functions). `localEnv()` builds it from this device |
+| `setEnv(env: Env)` | `void` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions). `localEnv()` builds it from this device |
 | `toolCalls()` | `ToolCalls` | After `finish`: the queries due now, each returned once, and every query's fetch state |
 | `toolResult(id: number, result: Json)`, `toolError(id: number, message: string)` | `Dispatch` | Answers a tool call. A mutation's answer resumes or stops the action that ran it |
 | `dispatch(pointer: string \| null, { form?, label? })` | `Dispatch` | A click on the action at `pointer` in the last render's `root` |
@@ -255,7 +255,7 @@ Stream lifecycle, from `crates/genui-lang/src/lib.rs` (`Stream`):
 
 ### `RenderResult`
 
-`{ root, errors, unresolved, orphans, incomplete, state, diagnostics }`. `root` is the summary tree or `null`. Match errors on `code`; `message` and `hint` are written for the model, not the user. Full shapes in [API.md](API.md).
+`{ root, errors, unresolved, orphans, incomplete, state, diagnostics }`. `root` is the summary tree or `null`. Match errors on `code`; `message` and `hint` are written for the model, not the user. Full shapes in the [API reference](https://whit3rabbit.github.io/genui/api.html).
 
 ## 5. Errors, traps, freeing, limits
 
@@ -290,7 +290,7 @@ An error from the module leaves the instance usable (the test "errors carry the 
 | `Library.render` | Returns `root: null` and an error entry with `code: "limit-exceeded"` |
 | `Genui.merge` | Throws `limit` |
 
-Statements, nesting, evaluation steps and array sizes are bounded too; those come back as error entries. The full list is in [API.md](API.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+Statements, nesting, evaluation steps and array sizes are bounded too; those come back as error entries. The full list is in the [API reference](https://whit3rabbit.github.io/genui/api.html) and [Architecture](https://whit3rabbit.github.io/genui/architecture.html).
 
 **Threads.** One instance per thread or worker. A `Library` or `Stream` cannot be shared with another worker; send JSON or text instead.
 
@@ -500,7 +500,7 @@ Rules worth keeping:
 
 ## 8. Actions are data
 
-genui never makes a call or opens a URL. A click handler reads the `{ actions: [{ action, args }] }` value and the host decides. Names come without `@`. The alternative is `Stream.dispatch(pointer, { form, label })`, which runs the steps in order against the stream's state and returns events and tool calls (API.md section 6.1); the rules below then apply to those events.
+genui never makes a call or opens a URL. A click handler reads the `{ actions: [{ action, args }] }` value and the host decides. Names come without `@`. The alternative is `Stream.dispatch(pointer, { form, label })`, which runs the steps in order against the stream's state and returns events and tool calls ([runtime reference](https://whit3rabbit.github.io/genui/api.html#61-the-runtime)); the rules below then apply to those events.
 
 ```ts
 import { isAction, type ActionStep, type Json } from "genui";
@@ -568,7 +568,7 @@ If your policy cannot allow it:
 
 ### Tauri
 
-Parse in Rust with `genui-lang` (see [RUST.md](RUST.md) for commands and events) and emit the result. Type the payload with `genui/types`:
+Parse in Rust with `genui-lang` (see [Rust](https://whit3rabbit.github.io/genui/rust.html) for commands and events) and emit the result. Type the payload with `genui/types`:
 
 ```ts
 import { listen } from "@tauri-apps/api/event";
@@ -589,7 +589,7 @@ npm test            # sh build-wasm.sh, then node --test test/*.test.ts
 npm run typecheck   # tsc -p . (src/ only)
 ```
 
-`test/genui.test.ts` covers: the ABI version and an import-free module, the conformance program cases (49 at the time of writing), the prompt byte for byte against lang-core's fixture, a stream split inside a UTF-8 character, user state across renders, actions as data, merge and validate, error codes and messages, freeing order, and 2,000 rounds of every call with flat memory. Pass a glob to `node --test`: Node 22 finds no `.ts` files in a bare directory. More in [TESTING.md](TESTING.md).
+`test/genui.test.ts` covers: the ABI version and an import-free module, the conformance program cases (49 at the time of writing), the prompt byte for byte against lang-core's fixture, a stream split inside a UTF-8 character, user state across renders, actions as data, merge and validate, error codes and messages, freeing order, and 2,000 rounds of every call with flat memory. Pass a glob to `node --test`: Node 22 finds no `.ts` files in a bare directory. More in [Testing](https://whit3rabbit.github.io/genui/testing.html).
 
 In your app:
 - Load one instance per test file and reuse it; loading compiles about 1.6 MiB.

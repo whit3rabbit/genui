@@ -2,7 +2,7 @@
 
 The package in [`bindings/python`](../bindings/python) wraps genui's C ABI ([`crates/genui-ffi/include/genui.h`](../crates/genui-ffi/include/genui.h)) with `ctypes`. It uses the standard library only and runs on CPython 3.9 or later (tested on 3.9.6 and 3.15.2).
 
-Related: [API.md](API.md) for the JSON shapes and error codes, [TESTING.md](TESTING.md) for every suite.
+Related: [API reference](https://whit3rabbit.github.io/genui/api.html) for the JSON shapes and error codes, [Testing](https://whit3rabbit.github.io/genui/testing.html) for every suite.
 
 ## 1. Layout
 
@@ -17,7 +17,7 @@ Related: [API.md](API.md) for the JSON shapes and error codes, [TESTING.md](TEST
 
 ## 2. The shared library
 
-`crates/genui-ffi/Cargo.toml` declares `crate-type = ["staticlib", "rlib"]` and no `cdylib` ([WASM.md](WASM.md) says why). `build-lib.sh` overrides the type for one build, as `build-wasm.sh` does:
+`crates/genui-ffi/Cargo.toml` declares `crate-type = ["staticlib", "rlib"]` and no `cdylib` ([WebAssembly](https://whit3rabbit.github.io/genui/wasm.html) says why). `build-lib.sh` overrides the type for one build, as `build-wasm.sh` does:
 
 ```bash
 cargo rustc --locked -p genui-ffi --lib --release --crate-type cdylib
@@ -113,7 +113,7 @@ CI: no job yet. The proposed job (Linux, like `typescript`) installs Rust stable
 
 ## 7. Measuring a local model
 
-`examples/eval_local.py` asks a model for 20 pages with 3 seeds, in OpenUI Lang and in JSX ([JSX.md](JSX.md)), and lets it repair each bad page once. It prints how many came out clean before and after the repair, how many can be used (a control or a button), and the prompt and reply tokens. It needs an OpenAI-compatible server on this machine; any other address needs `--allow-remote`.
+`examples/eval_local.py` asks a model for 20 pages with 3 seeds, in OpenUI Lang and in JSX ([JSX pages](https://whit3rabbit.github.io/genui/jsx.html)), and lets it repair each bad page once. It prints how many came out clean before and after the repair, how many can be used (a control or a button), and the prompt and reply tokens. It needs an OpenAI-compatible server on this machine; any other address needs `--allow-remote`.
 
 ```bash
 cd bindings/python
@@ -126,5 +126,5 @@ python3 examples/eval_local.py --out replies.jsonl     # --url, --model, --forma
 ## 8. Not done
 
 - Packaging: no `pyproject.toml`, no wheel with the shared library inside.
-- Library functions of your own: A function genui does not implement reads null with a `runtime-error`, because the C ABI has no host callback. The [built-in ones](API.md#built-in-library-functions) work.
+- Library functions of your own: A function genui does not implement reads null with a `runtime-error`, because the C ABI has no host callback. The [built-in ones](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions) work.
 - Windows: `build-lib.sh` names `genui_ffi.dll`, but nothing has run on Windows.

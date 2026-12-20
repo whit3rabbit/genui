@@ -2,7 +2,7 @@
 
 A render takes a library spec and a model reply. It returns a tree of components, state and diagnostics. This reference covers the JSON formats, error codes, validation rules, prompt options and C ABI.
 
-See the [architecture guide](ARCHITECTURE.md) for the pipeline or the [integration guide](INTEGRATING.md) for working examples.
+See the [architecture guide](https://whit3rabbit.github.io/genui/architecture.html) for the pipeline or the [integration guide](https://whit3rabbit.github.io/genui/integrating.html) for working examples.
 
 ## JSON schemas
 
@@ -10,11 +10,11 @@ Use these draft 2020-12 schemas to check the JSON crossing the C ABI.
 
 | File | Describes |
 | --- | --- |
-| [schema/render-result.schema.json](schema/render-result.schema.json) | A render result, summary nodes, `LangError` |
-| [schema/validation-result.schema.json](schema/validation-result.schema.json) | The result of `genui_validate` |
-| [schema/prompt-options.schema.json](schema/prompt-options.schema.json) | The options of `genui_prompt` |
-| [schema/tool-calls.schema.json](schema/tool-calls.schema.json) | The result of `genui_stream_tool_calls`, `ToolCall` |
-| [schema/dispatch.schema.json](schema/dispatch.schema.json) | The result of `genui_stream_dispatch` and `genui_stream_tool_result`, host events |
+| [schema/render-result.schema.json](https://whit3rabbit.github.io/genui/schema/render-result.schema.json) | A render result, summary nodes, `LangError` |
+| [schema/validation-result.schema.json](https://whit3rabbit.github.io/genui/schema/validation-result.schema.json) | The result of `genui_validate` |
+| [schema/prompt-options.schema.json](https://whit3rabbit.github.io/genui/schema/prompt-options.schema.json) | The options of `genui_prompt` |
+| [schema/tool-calls.schema.json](https://whit3rabbit.github.io/genui/schema/tool-calls.schema.json) | The result of `genui_stream_tool_calls`, `ToolCall` |
+| [schema/dispatch.schema.json](https://whit3rabbit.github.io/genui/schema/dispatch.schema.json) | The result of `genui_stream_dispatch` and `genui_stream_tool_result`, host events |
 
 ABI version 2. Sources of truth: `crates/genui-lang/src/{library,document,error,eval,rules,prompt}.rs` and `crates/genui-ffi/src/lib.rs`.
 
@@ -55,7 +55,7 @@ Read by `Library::from_value` (`library.rs`) for validation and evaluation, and 
 | `components.<name>.description` | No | Both | Falls back to the `$defs` entry's `description` |
 | `functions`, `actions` (top level) | No | Both | `signature` and `description` for the prompt. Their params come from `schema.functions` and `schema.actions`, never from here |
 | `componentGroups` | No | Prompt | `[{name, components?, notes?}]`, groups the component list |
-| `format` | No | Both | How pages are written: `"openui"` (default) or `"jsx"` ([JSX.md](JSX.md)). Read from the spec only, not from prompt options. Any other value fails both |
+| `format` | No | Both | How pages are written: `"openui"` (default) or `"jsx"` ([JSX pages](https://whit3rabbit.github.io/genui/jsx.html)). Read from the spec only, not from prompt options. Any other value fails both |
 | `id`, `version` | No | Library | Read, not used |
 
 `genui_library_new` accepts a spec with no `components`. `genui_prompt` on that spec works, but if `components` is present every entry needs `signature`, or the prompt fails with `library spec: missing field \`signature\`` (`GENUI_ERR_JSON`).
@@ -107,7 +107,7 @@ A function in `schema.functions` is called through the Rust `Host` trait (`eval.
 
 ### Built-in library functions
 
-genui implements the 59 functions of OpenUI's Intelligent UI library ([libraries/intelligent-ui.json](libraries/intelligent-ui.json)). They run only when the library declares them, with the same parameter names as that spec: copy the entries you want into your own. Text is US English.
+genui implements the 59 functions of OpenUI's Intelligent UI library ([libraries/intelligent-ui.json](https://whit3rabbit.github.io/genui/libraries/intelligent-ui.json)). They run only when the library declares them, with the same parameter names as that spec: copy the entries you want into your own. Text is US English.
 
 | Group | Functions |
 | --- | --- |
@@ -169,7 +169,7 @@ OpenUI's grammar is lenient. A line that does not parse, text after a complete e
 | `trailing-tokens` | `r = (1 + 2)^3` | The value stops early. `text` is the ignored part |
 | `skipped-character` | `r = 2 ^ -3` | Reads as `2 - 3`. Not reported for `;` or white space |
 | `lost-arguments` | `r = total(2.5)`, `xs.map(...)` | Not a function call: only `@Name(...)` is |
-| `unsupported-syntax` | `<text>{fetch(x)}</text>` | [JSX pages](JSX.md) only: the element or statement is missing |
+| `unsupported-syntax` | `<text>{fetch(x)}</text>` | [JSX pages](https://whit3rabbit.github.io/genui/jsx.html) only: the element or statement is missing |
 | `unknown-prop` | `<text className="x">` | JSX pages only: the prop is ignored |
 | `limit-exceeded` | | Last entry, counting the problems past the limit of 50 |
 
@@ -335,7 +335,7 @@ Ownership: `const char *` arguments are borrowed for the call. A `char **out` re
 | `genui_stream_invalidate(stream, statement)` | a `Query` statement name | code. An unknown name does nothing | 1, 5 |
 | `genui_stream_set_field(stream, form, name, value_json, component_type)` | form name or NULL (page level); field name; any JSON; NULL or the host's field kind | code | 1, 2, 5 |
 
-The WebAssembly build also exports `genui_alloc(len)` and `genui_dealloc(ptr, len)` (`src/wasm.rs`, not in the header); see [WASM.md](WASM.md).
+The WebAssembly build also exports `genui_alloc(len)` and `genui_dealloc(ptr, len)` (`src/wasm.rs`, not in the header); see [WebAssembly](https://whit3rabbit.github.io/genui/wasm.html).
 
 A push after `genui_stream_finish` starts a new reply, so only the new reply's bytes count toward the 512 KiB limit of `genui_stream_push`.
 
@@ -393,8 +393,8 @@ Rust-only: `Document` (parse once, render with your own state), `serialize` (a v
 Binding differences:
 - Swift decodes objects into `[String: JSONValue]`, so prop and state key order is lost. Use `renderJSON` when order matters.
 - TypeScript reports a failed `genui_alloc` as `GenuiError` code 4, and a trap as code 5 after which the instance refuses every call.
-- Python returns `json.loads` output unchanged (key order kept, nothing checked), and serializes calls on one handle with a lock ([PYTHON.md](PYTHON.md)).
+- Python returns `json.loads` output unchanged (key order kept, nothing checked), and serializes calls on one handle with a lock ([Python](https://whit3rabbit.github.io/genui/python.html)).
 - Swift's `validate` treats an unknown `result` as `.unchecked`; TypeScript casts the JSON. Go maps an unknown `result` to `Unchecked`, which is also `ValidationResult`'s zero value.
-- Go decodes objects into `map[string]any` (order lost) and passes optional C strings as `""` for NULL; the `*JSON` methods keep the text. See [GO.md](GO.md).
+- Go decodes objects into `map[string]any` (order lost) and passes optional C strings as `""` for NULL; the `*JSON` methods keep the text. See [Go](https://whit3rabbit.github.io/genui/go.html).
 
-Kotlin (`bindings/kotlin`, [KOTLIN.md](KOTLIN.md)) follows the Swift column with Kotlin names: `GenuiLibrary(specJson)`, `prompt(optionsJson)`, `render(text, isFinal)`, `renderJson`, `repairPrompt(text)`, `makeStream()`; on the stream `push(String | ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `toolCalls()`, `toolResult(id, resultJson)`, `toolError(id, message)`, `dispatch(pointer, form, label)`, `invalidate(statement)`, `setField(form, name, valueJson, componentType)`; `Genui.merge`, `Genui.validate`, `Genui.abiVersion` and `Genui.EXPECTED_ABI_VERSION`. Handles are freed with `close()` (`AutoCloseable`), errors are `GenuiException` (`code`, `rawCode`, `message`), and results are `RenderResult`, `LangError`, `JsonValue`. Unlike Swift, `JsonValue.Obj` keeps key order, and `validate` also maps an unknown `result` to `Unchecked`.
+Kotlin (`bindings/kotlin`, [Kotlin](https://whit3rabbit.github.io/genui/kotlin.html)) follows the Swift column with Kotlin names: `GenuiLibrary(specJson)`, `prompt(optionsJson)`, `render(text, isFinal)`, `renderJson`, `repairPrompt(text)`, `makeStream()`; on the stream `push(String | ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `toolCalls()`, `toolResult(id, resultJson)`, `toolError(id, message)`, `dispatch(pointer, form, label)`, `invalidate(statement)`, `setField(form, name, valueJson, componentType)`; `Genui.merge`, `Genui.validate`, `Genui.abiVersion` and `Genui.EXPECTED_ABI_VERSION`. Handles are freed with `close()` (`AutoCloseable`), errors are `GenuiException` (`code`, `rawCode`, `message`), and results are `RenderResult`, `LangError`, `JsonValue`. Unlike Swift, `JsonValue.Obj` keeps key order, and `validate` also maps an unknown `result` to `Unchecked`.
