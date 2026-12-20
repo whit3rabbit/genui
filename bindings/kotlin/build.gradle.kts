@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.whit3rabbit"
-version = "0.3.0"
+version = "0.4.0"
 
 // Java 11 bytecode: runs on any JVM 11+ and dexes for Android.
 java {

@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use genui_lang::{system_prompt, Library};
+use genui_lang::{prepare, system_prompt, Library};
 use serde_json::{json, Value as Json};
 
 fn fixture(name: &str) -> PathBuf {
@@ -96,6 +96,99 @@ fn options_and_modes() {
 }
 
 #[test]
+fn a_fence_moves_every_first_line_rule_inside_it() {
+    let options = |fence: Json| {
+        json!({
+            "bindings": true,
+            "inlineMode": true,
+            "fence": fence,
+            "preamble": "P.",
+            "examples": ["root = Card([])\n"],
+            "toolExamples": ["root = Card([a])", "Here it is:\n\n```ui\nroot = Card([])\n```"]
+        })
+    };
+    let plain = system_prompt(&card(), &options(Json::Null)).unwrap();
+    assert!(plain.contains("\nAlways write the root = Card(...) statement first"));
+    assert!(plain.contains("1. root = Card(...) is the FIRST line"));
+    assert!(plain.contains("## Examples\n\nroot = Card([])\n"));
+
+    let p = system_prompt(&card(), &options(json!("ui"))).unwrap();
+    assert!(!p.contains("FIRST line") && !p.contains("\nAlways write the root"));
+    assert!(p.starts_with("P.\n"), "the host's own preamble stays");
+    assert!(p.contains("Inside the ```ui block, always write the root = Card(...) statement"));
+    assert!(p.contains("1. If the reply has a program, it is inside one ```ui block"));
+    // The bare example is fenced; the one that shows its own fence is not fenced twice.
+    assert!(p.contains(
+        "## Examples\n\n```ui\nroot = Card([])\n```\n\n```ui\nroot = Card([a])\n```\n\nHere it is:\n\n```ui\nroot = Card([])\n```\n"
+    ));
+    assert!(!p.contains("```openui-lang"));
+
+    for bad in [
+        "",
+        "a b",
+        "ui\n",
+        "`",
+        "```ui",
+        "a.b",
+        "c++",
+        "\u{e9}",
+        "openui-js",
+    ] {
+        let e = system_prompt(&card(), &options(json!(bad))).unwrap_err();
+        assert!(e.to_string().contains("fence"), "{bad:?}: {e}");
+    }
+    // Every accepted name is one `prepare` takes the program out of.
+    for good in ["ui", "openui-lang", "my_ui", "UI2"] {
+        assert!(system_prompt(&card(), &options(json!(good))).is_ok());
+        let reply = format!("Here:\n\n```{good}\nroot = Card([])\n```");
+        assert_eq!(prepare(&reply), "root = Card([])", "{good}");
+    }
+}
+
+/// With no preamble of the host's own, nothing in the prompt may forbid the fence.
+#[test]
+fn a_fence_reaches_the_default_preamble_and_edit_mode() {
+    let options = |fence: Json| json!({ "editMode": true, "fence": fence });
+    let plain = system_prompt(&card(), &options(Json::Null)).unwrap();
+    assert!(plain.contains("ENTIRE response") && !plain.contains("inside one"));
+    let p = system_prompt(&card(), &options(json!("ui"))).unwrap();
+    assert!(
+        !p.contains("ENTIRE response") && !p.contains("no markdown"),
+        "{p}"
+    );
+    assert!(p.contains("Put the openui-lang code in one ```ui fenced block."));
+    assert!(p.contains("\nOutput ONLY statements that changed or are new, inside one ```ui block."));
+}
+
+/// Only the program of an example goes in the block.
+#[test]
+fn a_fence_wraps_only_the_program_of_an_example() {
+    for (example, want) in [
+        // An answer with no card must not teach the model to fence prose.
+        ("Paris is the capital.", "Paris is the capital."),
+        (
+            "Example 1:\n\nroot = Card([])",
+            "Example 1:\n\n```ui\nroot = Card([])\n```",
+        ),
+        // Backticks inside a string are not a fence.
+        (
+            "root = Card([\"type ``` here\"])",
+            "```ui\nroot = Card([\"type ``` here\"])\n```",
+        ),
+        (
+            "root = Card([\"a\n```js\nx\n```\nb\"])",
+            "```ui\nroot = Card([\"a\n```js\nx\n```\nb\"])\n```",
+        ),
+    ] {
+        let p = system_prompt(&card(), &json!({ "fence": "ui", "examples": [example] })).unwrap();
+        assert!(
+            p.contains(&format!("## Examples\n\n{want}\n\n")),
+            "{example:?}: {p}"
+        );
+    }
+}
+
+#[test]
 fn custom_actions_without_action_props() {
     let mut lib = card();
     lib["actions"] = json!({ "Share": { "signature": "Share(text: string)" } });
@@ -138,6 +231,31 @@ fn button_card() -> Json {
             "Button": { "signature": "Button(label: string, action?: ActionExpression)" }
         }
     })
+}
+
+/// A host whose `@ToAssistant` works differently says so by declaring the step itself: the
+/// library's `actions` line then stands in place of OpenUI's.
+#[test]
+fn an_action_can_replace_a_built_in_steps_text() {
+    let opts = json!({
+        "bindings": true,
+        "builtinActions": ["Set", "Reset"],
+        "actions": { "ToAssistant": {
+            "signature": "ToAssistant(message: string)",
+            "description": "Fills the message box; the person decides whether to send it"
+        } }
+    });
+    let p = system_prompt(&button_card(), &opts).unwrap();
+    assert_eq!(p.matches("- @ToAssistant(").count(), 1, "{p}");
+    assert!(p.contains("- @ToAssistant(message: string) \u{2014} Fills the message box"));
+    assert!(p.contains("available steps (@Set, @Reset, @ToAssistant)"));
+    for gone in [
+        "context?: any",
+        "hidden data",
+        "automatically send their label",
+    ] {
+        assert!(!p.contains(gone), "{gone}");
+    }
 }
 
 /// A host that runs only some steps can say so, and the prompt then names no other.

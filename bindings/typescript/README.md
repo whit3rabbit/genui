@@ -58,7 +58,7 @@ Needs:
 - the Rust target: `rustup target add wasm32-unknown-unknown`
 - Node 22.18 or later, which runs the `.ts` files directly (type stripping). For that reason `src/` uses only erasable syntax: no enums, namespaces or parameter properties (`erasableSyntaxOnly`).
 
-`build-wasm.sh` writes `genui_ffi.wasm` here, about 1.3 MB (mostly `regex`'s Unicode tables), using the workspace's `wasm` profile (size-optimised, LTO).
+`build-wasm.sh` writes `genui_ffi.wasm` here, about 1.7 MB (mostly `regex`'s Unicode tables), using the workspace's `wasm` profile (size-optimised, LTO).
 
 The tests run:
 - 49 OpenUI conformance cases through the module;

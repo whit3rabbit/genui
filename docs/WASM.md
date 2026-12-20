@@ -76,17 +76,17 @@ Cargo uses only the profiles of the workspace being built, so a crate that depen
 cargo rustc -p genui-ffi --lib --release --target wasm32-unknown-unknown --crate-type cdylib
 ```
 
-The `--release` module has the same imports (none) and the same 17 exports, and the example in section 6 runs against it unchanged.
+The `--release` module has the same imports (none) and the same 24 functions, and the example in section 6 runs against it unchanged.
 
 ### Size
 
 | Build | Bytes | Measured with |
 | --- | --- | --- |
-| `--profile wasm` | 1,269,336 | `wc -c < target/wasm32-unknown-unknown/wasm/genui_ffi.wasm` |
-| same, gzip `-9` | 439,462 | `gzip -9c ... \| wc -c` |
-| `--release` | 1,931,821 | same, of `.../release/genui_ffi.wasm` (includes a 258,211-byte `name` section) |
+| `--profile wasm` | 1,696,791 | `wc -c < target/wasm32-unknown-unknown/wasm/genui_ffi.wasm` |
+| same, gzip `-9` | 602,186 | `gzip -9c ... \| wc -c` |
+| `--release` | 2,619,935 | same, of `.../release/genui_ffi.wasm` (includes a 343,835-byte `name` section) |
 
-Of the `wasm` build, the code section is 866,827 bytes and the data section 399,067 bytes. Section sizes came from a small Node script that walks the binary's section headers; `wasm-tools objdump` or `wasm-objdump -h` give the same if installed.
+Of the `wasm` build, the code section is 1,271,295 bytes and the data section 421,188 bytes. Section sizes came from a small Node script that walks the binary's section headers; `wasm-tools objdump` or `wasm-objdump -h` give the same if installed.
 
 ### Optional post-processing
 
@@ -107,7 +107,7 @@ None. `WebAssembly.Module.imports(module)` returns `[]`, and `bindings/typescrip
 
 ### Exports
 
-One memory, named `memory`, and 22 functions. The signatures below were read from the module's type, function and export sections (`--profile wasm` build). On wasm32, pointers, `size_t`/`usize` and handles are `i32`; `bool` is passed as `i32`; `int` and `uint32_t` are `i32`.
+One memory, named `memory`, and 24 functions. The signatures below were read from the module's type, function and export sections (`--profile wasm` build). On wasm32, pointers, `size_t`/`usize` and handles are `i32`; `bool` is passed as `i32`; `int` and `uint32_t` are `i32`.
 
 | Export | wasm signature | C declaration |
 | --- | --- | --- |
@@ -384,7 +384,7 @@ The example frees argument buffers in one batch at the end for brevity. A long-r
 No non-JavaScript wasm runtime (wasmtime CLI or Python package, wasmer) was installed where this page was written, so the steps below were not run. They are the same protocol as section 3, in the terms most embedding APIs use:
 
 1. Load and compile the module, instantiate it with no imports.
-2. Look up the exported memory `memory` and the functions you need by name. Declare their types as in section 2 (all `i32`).
+2. Look up the exported memory `memory` and the functions you need by name. Declare their types as in section 2 (all `i32`, except the `i64` `id` of `genui_stream_tool_result`).
 3. Call `genui_abi_version` and check it.
 4. For each string argument: call `genui_alloc(n + 1)`, write the UTF-8 bytes and a `0` into the memory at that offset (wasmtime and wasmer offer read and write methods on a memory, or a base pointer plus length you must re-fetch after each call), call, then `genui_dealloc(ptr, n + 1)`.
 5. For each out parameter: `genui_alloc(4)`, zero it, pass it, read four bytes little-endian after a `0` return, `genui_dealloc(slot, 4)`.

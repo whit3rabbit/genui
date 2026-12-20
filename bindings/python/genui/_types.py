@@ -11,7 +11,7 @@ Json = Union[None, bool, int, float, str, List["Json"], Dict[str, "Json"]]
 
 
 class _LangErrorRequired(TypedDict):
-    source: Literal["parser", "runtime"]
+    source: Literal["parser", "runtime", "query", "mutation"]
     code: str
     message: str
 

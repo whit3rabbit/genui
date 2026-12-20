@@ -41,7 +41,8 @@ export interface Binding {
 /** An entry of `errors` (OpenUI Lang 1.1, section 8.3). `message` and `hint` are text for
  * the model; match on `code`. */
 export interface LangError {
-  source: "parser" | "runtime";
+  /** `query` and `mutation` are failed tool calls. */
+  source: "parser" | "runtime" | "query" | "mutation";
   code: string;
   statementId?: string;
   component?: string;
@@ -125,7 +126,8 @@ export interface LibrarySpec {
   [key: string]: unknown;
 }
 
-/** Options for the system prompt (OpenUI lang-core's `PromptOptions`). */
+/** Options for the system prompt: OpenUI lang-core's `PromptOptions`, plus `builtinActions`
+ * and `fence`. */
 export interface PromptOptions {
   tools?: ToolSpec[];
   toolCalls?: boolean;
@@ -139,6 +141,8 @@ export interface PromptOptions {
   examples?: string[];
   toolExamples?: string[];
   additionalRules?: string[];
+  /** The info string of the code fence a program goes in, such as `ui`. Not in lang-core. */
+  fence?: string;
 }
 
 // The runtime (genui.h "THE RUNTIME"). The module never makes a tool call or opens a URL:

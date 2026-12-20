@@ -253,6 +253,7 @@ pub(crate) fn generate(spec: &PromptSpec) -> Result<String, LibraryError> {
         ("tools", spec.tools.as_ref().is_some_and(|t| !t.is_empty())),
         ("toolCalls", spec.tool_calls == Some(true)),
         ("editMode", spec.edit_mode == Some(true)),
+        ("fence", spec.fence.is_some()),
     ];
     if let Some((key, _)) = refused.iter().find(|(_, on)| *on) {
         return Err(LibraryError(format!(

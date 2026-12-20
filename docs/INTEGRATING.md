@@ -4,7 +4,7 @@ This guide takes a chat app from no generative UI to a working interactive card.
 
 The per-language references go deeper: [RUST.md](RUST.md) (and Tauri), [SWIFT.md](SWIFT.md), [TYPESCRIPT.md](TYPESCRIPT.md), [WASM.md](WASM.md). Every field, code and option is in [API.md](API.md).
 
-Each recipe in section 13 was compiled and run against this repository (2026-12-06) with the library and reply in sections 3 and 5. All four print the same result.
+Each recipe in section 13 was compiled and run against this repository (2026-12-20) with the library and reply in sections 3 and 5. The Rust, Swift and TypeScript recipes print the same result; the C one prints the whole JSON.
 
 ## Contents
 
@@ -43,7 +43,7 @@ genui does steps 3, 4 and the parsing in 5. Everything with an effect (drawing, 
 
 The fence and the tool call can share one renderer. With a tool, render with `is_final` true and return the error messages as the tool's error (section 10), so the model can fix its program.
 
-The default prompt preamble tells the model its entire response must be OpenUI Lang. For a chat app, replace it (`preamble`, section 4).
+The default prompt preamble tells the model its entire response must be OpenUI Lang. For a chat app, set `fence`, and write your own `preamble` (section 4).
 
 ## 3. Write the component library
 
@@ -119,9 +119,11 @@ Generate it once at startup from the spec and append it to your own system promp
 | `toolCalls` | `false`, unless you run tools for the model | On, the prompt teaches `Query`, `Mutation` and `@Run`, which only mean something if your app executes tools |
 | `bindings` | `true` if you have controls | Teaches `$variables`, `@Set`, `@Reset` and the built-in functions |
 | `builtinActions` | The steps your app runs, such as `["ToAssistant", "Set", "Reset"]` | The prompt then never teaches a step you would ignore. Keep it equal to your dispatcher (section 9) |
-| `preamble` | Your own first paragraph | The default says the entire reply must be OpenUI Lang. Say when to draw a card and that it goes in one ` ```openui-lang ` fence |
+| `preamble` | Your own first paragraph | Without `fence`, the default says the entire reply must be OpenUI Lang. Say when to draw a card, and name the same fence as `fence` |
+| `fence` | The info string you draw, such as `"ui"` | OpenUI's text is for a reply that is only a program and says `root` is the first line. Small models follow that and leave the fence out, so the card shows as code. Also give `examples` a whole reply with its fence, next to one that needs no card |
 | `examples` | One or two programs for your library | Models copy them. Each must render with no errors (section 12). To see whether they help, score your model with and without them ([PYTHON.md](PYTHON.md) section 7) |
-| `additionalRules` | Short rules of your own | For example "at most one fence per reply", or what `@ToAssistant` does in your app |
+| `additionalRules` | Short rules of your own | For example "at most one fence per reply" |
+| `actions` | A step that works differently in your app, such as `{"ToAssistant": {"signature": "ToAssistant(message: string)", "description": "Fills the message box; the person decides whether to send it"}}` | OpenUI's text says `@ToAssistant` sends the message and can carry hidden context. Leave the step out of `builtinActions` too, and your line replaces that text instead of contradicting it. This replaces the spec's own `actions`, so repeat any you need |
 
 All options are in API.md section 5 and [schema/prompt-options.schema.json](schema/prompt-options.schema.json).
 
@@ -129,7 +131,7 @@ Measure the prompt with your model's tokenizer, not by bytes. The four-component
 
 ## 5. Find the program in the reply
 
-With the fence shape, take the body of the first ` ```openui-lang ` fence yourself and pass only that to genui. genui does extract fences, but it treats every fenced block that looks like a program as part of the program, whatever its tag. A reply that also shows the person some Python could end up mixed in.
+With the fence shape, take the body of the first ` ```openui-lang ` fence yourself and pass only that to genui. genui does extract fences, but once one fenced block looks like a program it joins every fenced block, whatever the tag (only `openui-js` is skipped). A reply that also shows the person some Python could end up mixed in.
 
 The reply every recipe below uses, `reply.txt`:
 
@@ -163,7 +165,7 @@ A `push` after `finish` starts a new reply and clears all state, so use one stre
 
 ## 7. Draw the tree
 
-A render returns `{root, errors, unresolved, orphans, incomplete, state}`. `root` is a tree of `{type, props}` nodes (the JSON shapes are in API.md section 2). Map each `type` to one of your views:
+A render returns `{root, errors, unresolved, orphans, incomplete, diagnostics, state}`. `root` is a tree of `{type, props}` nodes (the JSON shapes are in API.md section 2). Map each `type` to one of your views:
 
 - **Draw a closed set.** Look `type` up in your own table and skip anything else. Do not build views by name.
 - **Check every prop again.** genui checks props against your schema, but the summary has no type tags, and the state your app writes is not validated. Treat a wrong-typed prop as missing.
@@ -267,6 +269,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "toolCalls": false,
             "bindings": true,
             "builtinActions": ["ToAssistant", "Set", "Reset"],
+            "fence": "openui-lang",
             "preamble": "When a small interactive card helps, put it in one ```openui-lang fence."
         }),
     )?;
@@ -329,6 +332,7 @@ let lib = try GenuiLibrary(specJSON: String(contentsOfFile: "library.json", enco
 // 2. The prompt section, appended to your own system prompt.
 let prompt = try lib.prompt(optionsJSON: """
     {"toolCalls": false, "bindings": true, "builtinActions": ["ToAssistant", "Set", "Reset"],
+     "fence": "openui-lang",
      "preamble": "When a small interactive card helps, put it in one ```openui-lang fence."}
     """)
 precondition(!prompt.contains("OpenUrl"))
@@ -392,6 +396,7 @@ const prompt = lib.prompt({
   toolCalls: false,
   bindings: true,
   builtinActions: ["ToAssistant", "Set", "Reset"],
+  fence: "openui-lang",
   preamble: "When a small interactive card helps, put it in one ```openui-lang fence.",
 });
 if (prompt.includes("OpenUrl")) throw new Error("prompt teaches OpenUrl");
@@ -493,7 +498,8 @@ int main(void) {
     /* 2. The prompt section, appended to your own system prompt. */
     char *prompt = NULL;
     if (!ok(genui_prompt(lib, "{\"toolCalls\": false, \"bindings\": true,"
-                              " \"builtinActions\": [\"ToAssistant\", \"Set\", \"Reset\"]}",
+                              " \"builtinActions\": [\"ToAssistant\", \"Set\", \"Reset\"],"
+                              " \"fence\": \"openui-lang\"}",
                          &prompt), "prompt")) return 1;
     printf("prompt: %zu bytes, OpenUrl %s\n", strlen(prompt), strstr(prompt, "OpenUrl") ? "taught" : "absent");
     genui_string_free(prompt);
@@ -545,4 +551,4 @@ On Linux, add `-lgcc_s -lutil -lrt -lpthread -ldl` (`crates/genui-ffi/tests/c_sm
 
 ### Other languages
 
-Anything with a C FFI (Python `ctypes`, Go `cgo`, C#, Java's FFM, Zig) can call `genui.h` the same way as the C recipe: JSON strings in, JSON strings out, a per-thread last error, and `genui_string_free` for every returned string. A host that can load WebAssembly but not native code can drive `genui_ffi.wasm` directly ([WASM.md](WASM.md)). These routes are not tested in this repository.
+Python, Go and Kotlin have their own bindings ([PYTHON.md](PYTHON.md), [GO.md](GO.md), [KOTLIN.md](KOTLIN.md)). Anything else with a C FFI (C#, Java's FFM, Zig) can call `genui.h` the same way as the C recipe: JSON strings in, JSON strings out, a per-thread last error, and `genui_string_free` for every returned string. A host that can load WebAssembly but not native code can drive `genui_ffi.wasm` directly ([WASM.md](WASM.md)). The routes without a binding here are not tested in this repository.
