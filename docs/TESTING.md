@@ -349,7 +349,9 @@ crates.io sets up trusted publishing only for a crate that exists, so the first 
 
 After that, a release is:
 1. Bump `version` in both places in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, then bump `bindings/typescript/package.json`, `bindings/kotlin/build.gradle.kts` and the versions quoted in `docs/RUST.md`, `docs/KOTLIN.md`, `docs/TESTING.md` and `site/recipes/kotlin.md`.
-2. Commit.
-3. Push `main`, then `git tag v<version>` and push the tag.
+2. Add the version to [CHANGELOG.md](../CHANGELOG.md).
+3. Commit.
+4. Push `main`, then `git tag v<version>` and push the tag.
+5. After the crates are published, create the GitHub release from the changelog entry.
 
 The Swift and TypeScript packages are not published by this workflow.

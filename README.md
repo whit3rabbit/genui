@@ -1,6 +1,6 @@
 # <img src="site/assets/mark.svg" width="36" height="36" align="absmiddle" alt=""> genui
 
-**[Documentation](https://whit3rabbit.github.io/genui/)** · **[Live examples](https://whit3rabbit.github.io/genui/components.html)** · **[Preview all 50 components](https://whit3rabbit.github.io/genui/wasm.html#component-library)** · [API reference](https://whit3rabbit.github.io/genui/api.html)
+**[Documentation](https://whit3rabbit.github.io/genui/)** · **[Live examples](https://whit3rabbit.github.io/genui/components.html)** · **[Preview all 50 components](https://whit3rabbit.github.io/genui/wasm.html#component-library)** · [API reference](https://whit3rabbit.github.io/genui/api.html) · [Changelog](CHANGELOG.md)
 
 genui is a Rust library that turns a model's reply into interactive cards, charts and forms in your chat app. A user can change the number of seats on a pricing card and see the new total without another model call.
 
