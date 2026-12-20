@@ -55,9 +55,10 @@
       "items": { "type": "string" }
     },
     "fence": {
-      "description": "The info string of the code fence a program goes in, such as \"ui\". The first-line rules then say \"inside the block\", and examples without a fence are printed in one. Default: none, OpenUI's text for a reply that is only a program.",
+      "description": "The info string of the code fence a program goes in, such as \"ui\". The default preamble, the first-line rules and the edit-mode section then ask for the block, the inline-mode section names it, and the program of an example that shows no fence is printed in one. `openui-js` is refused: its blocks never hold a program. Default: none, OpenUI's text for a reply that is only a program.",
       "type": ["string", "null"],
-      "pattern": "^[A-Za-z0-9._+-]+$"
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "not": { "const": "openui-js" }
     },
     "root": {
       "description": "Spec key. The root component name the prompt names. Default when absent from both spec and options: \"Root\".",
@@ -87,7 +88,7 @@
       "additionalProperties": { "$ref": "#/$defs/signatureSpec" }
     },
     "actions": {
-      "description": "Spec key. Custom action signatures for the prompt.",
+      "description": "Spec key. Custom action signatures for the prompt. A built-in step left out of builtinActions can be declared here with the host's own wording.",
       "type": ["object", "null"],
       "additionalProperties": { "$ref": "#/$defs/signatureSpec" }
     }

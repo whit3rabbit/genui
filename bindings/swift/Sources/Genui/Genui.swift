@@ -117,8 +117,8 @@ public final class GenuiLibrary: @unchecked Sendable {
 
     deinit { genui_library_free(handle) }
 
-    /// The system prompt, byte-identical to OpenUI lang-core's without fence. `optionsJSON` keys: tools,
-    /// toolCalls, bindings, builtinFunctions, builtinActions, editMode, inlineMode, preamble,
+    /// The system prompt, byte-identical to OpenUI lang-core's without `fence` or
+    /// `builtinActions`. `optionsJSON` keys: tools, toolCalls, bindings, builtinFunctions, builtinActions, editMode, inlineMode, preamble,
     /// examples, toolExamples, additionalRules, fence.
     public func prompt(optionsJSON: String? = nil) throws -> String {
         guard let optionsJSON else {

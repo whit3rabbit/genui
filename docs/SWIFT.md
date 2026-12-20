@@ -11,7 +11,7 @@ Related: [API.md](API.md) for the JSON shapes and error codes, [ARCHITECTURE.md]
 | `bindings/swift/Package.swift` | Tools version 6.0, platforms macOS 13 and iOS 16. Product `Genui`; targets `CGenui` (binary), `Genui`, `GenuiTests` |
 | `bindings/swift/build-xcframework.sh` | Builds `GenuiFFI.xcframework`: static `libgenui_ffi.a`, `genui.h`, and a module map naming the module `CGenui` |
 | `bindings/swift/Sources/Genui/Genui.swift` | `GenuiError`, `Genui` (merge, validate, ABI version), `GenuiLibrary`, `GenuiStream` |
-| `bindings/swift/Sources/Genui/Types.swift` | `JSONValue`, `ActionStep`, `LangError`, `RenderResult`, `ValidationResult` |
+| `bindings/swift/Sources/Genui/Types.swift` | `JSONValue`, `ActionStep`, `LangError`, `Diagnostic`, `RenderResult`, `ValidationResult`, `ToolCall`, `ToolCalls`, `Dispatch`, `HostEvent` |
 | `bindings/swift/Tests/GenuiTests/GenuiTests.swift` | Swift Testing suite (section 8) |
 
 The xcframework is built from the checkout and is not committed. The package has no Swift dependencies.
@@ -91,7 +91,7 @@ genui-ffi = "<version>"
 pub use genui_ffi;
 ```
 
-Checked on a scratch `staticlib` crate: with the `pub use`, `nm` lists all 15 `genui_*` functions in the archive; without it, none (an unused dependency is not linked). Ship `genui.h` with the host's own header. The Swift wrapper's sources import a module named `CGenui`, so to reuse them, copy `Sources/Genui/*.swift` into the host and provide a `CGenui` module map over `genui.h` backed by the host's library. That combination has not been tried.
+Checked on a scratch `staticlib` crate: with the `pub use`, `nm` lists all the `genui_*` functions in the archive; without it, none (an unused dependency is not linked). Ship `genui.h` with the host's own header. The Swift wrapper's sources import a module named `CGenui`, so to reuse them, copy `Sources/Genui/*.swift` into the host and provide a `CGenui` module map over `genui.h` backed by the host's library. That combination has not been tried.
 
 ## 3. The API
 
@@ -115,9 +115,10 @@ All of it is in `Sources/Genui/Genui.swift` and `Types.swift`.
 | Member | Does |
 | --- | --- |
 | `init(specJSON:) throws` | OpenUI's library spec. Throws `.json` for bad JSON, `.library` for a rejected spec |
-| `prompt(optionsJSON:) throws -> String` | The system prompt, byte-identical to lang-core's. Options are JSON text (`tools`, `toolCalls`, `bindings`, ...; full list in [API.md](API.md)) |
+| `prompt(optionsJSON:) throws -> String` | The system prompt, byte-identical to lang-core's without `fence` or `builtinActions`. Options are JSON text (`tools`, `toolCalls`, `bindings`, ...; full list in [API.md](API.md)) |
 | `render(_:isFinal:) throws -> RenderResult` | Renders a whole reply at once. `isFinal: false` for text still streaming |
 | `renderJSON(_:isFinal:) throws -> String` | The same, as the C library's JSON text, for a host that decodes it itself |
+| `repairPrompt(_:) throws -> String?` | The message that asks the model to fix a finished reply, or `nil` when there is nothing to fix |
 | `makeStream() throws -> GenuiStream` | A stream for one reply |
 
 Pass spec and options as the text you have. Do not round-trip them through `JSONSerialization` or `JSONValue`: both lose key order, and the prompt prints schemas in key order (`AGENTS.md`, section 5).
@@ -133,6 +134,11 @@ Pass spec and options as the text you have. Do not round-trip them through `JSON
 | `finish() -> RenderResult` | Renders final. Throws `.invalidArgument` if the bytes end inside a UTF-8 sequence |
 | `setState(_ name: String, valueJSON: String)` | User input. `name` is `$` plus ASCII letters, digits or `_` (`"$sel"`); anything else throws `.invalidArgument`. `valueJSON` is any JSON text (`"\"b\""`, `"42"`); bad JSON throws `.json` |
 | `setEnv(now: Date = Date(), timeZone: TimeZone = .current, seed: UInt64 = random)`, `setEnv(json:)` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](API.md#built-in-library-functions). Call it once per stream, and again when the day changes |
+| `toolCalls() -> ToolCalls` | After `finish`: the queries due now, each returned once, and every query's fetch state |
+| `toolResult(id:resultJSON:)`, `toolError(id:message:)` `-> Dispatch` | Answers a tool call. A mutation's answer resumes or stops the action that ran it |
+| `dispatch(pointer:form:label:) -> Dispatch` | A click on the action at `pointer` in the last render's `root` |
+| `invalidate(_:)` | Fetch that query again on the next `toolCalls` |
+| `setField(form:name:valueJSON:componentType:)` | A form field the user changed; it arrives in each event's `formState` |
 
 Behaviour, checked against `crates/genui-lang/src/lib.rs` and by running it:
 - Each render re-parses the whole reply, so the finished result equals `library.render(text)`.
@@ -488,7 +494,7 @@ cd bindings/swift
 swift test
 ```
 
-`Tests/GenuiTests/GenuiTests.swift` uses Swift Testing (8 tests) and reads fixtures from `crates/genui-lang/tests/fixtures` by path, so it runs only inside the checkout:
+`Tests/GenuiTests/GenuiTests.swift` uses Swift Testing (13 tests) and reads fixtures from `crates/genui-lang/tests/fixtures` by path, so it runs only inside the checkout:
 - the ABI version matches the header;
 - the Level 1 program cases (those without a patch or validation rules; the test requires at least 30 to run);
 - the system prompt equals lang-core's, byte for byte;

@@ -59,6 +59,7 @@ g.validate("", {"required": True})          # {"result": "invalid", "rule": "req
 | `genui.library(spec)` | `g.library(spec)` |
 | `lib.prompt(options?)` | `lib.prompt(options=None)` |
 | `lib.render(text, isFinal)` | `lib.render(text, is_final=True)` |
+| `lib.repairPrompt(text)` | `lib.repair_prompt(text)` |
 | `lib.stream()` | `lib.stream()` |
 | `s.push`, `render`, `finish` | same names |
 | `s.setState(name, value)` | `s.set_state(name, value)` |

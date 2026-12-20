@@ -59,6 +59,9 @@ fn content_section(text: &str) -> String {
     sections.pop().unwrap_or_default()
 }
 
+/// The tag of a block that never holds a program.
+pub(crate) const JS_TAG: &str = "openui-js";
+
 struct Block {
     tag: String,
     lines: Vec<String>,
@@ -86,11 +89,8 @@ fn extract_fences(text: &str) -> String {
             match open.take() {
                 Some(b) => blocks.push(b),
                 None => {
-                    let tag_len = rest
-                        .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
-                        .unwrap_or(rest.len());
-                    let tag = rest[..tag_len].to_string();
-                    let code = rest[tag_len..].trim_start();
+                    let tag = fence_tag(rest).to_string();
+                    let code = rest[tag.len()..].trim_start();
                     let mut b = Block {
                         tag,
                         lines: Vec::new(),
@@ -121,7 +121,7 @@ fn extract_fences(text: &str) -> String {
         blocks.push(b);
     }
 
-    let program_blocks: Vec<&Block> = blocks.iter().filter(|b| b.tag != "openui-js").collect();
+    let program_blocks: Vec<&Block> = blocks.iter().filter(|b| b.tag != JS_TAG).collect();
     if program_blocks.is_empty() && blocks.is_empty() {
         return outside.join("\n");
     }
@@ -151,7 +151,7 @@ fn extract_fences(text: &str) -> String {
 
 /// The text after the backticks when `line` is a fence line. Three backticks that close
 /// again on the same line are inline code, not a fence.
-fn fence_rest(line: &str) -> Option<&str> {
+pub(crate) fn fence_rest(line: &str) -> Option<&str> {
     let t = line.trim_start();
     if !t.starts_with("```") {
         return None;
@@ -161,6 +161,14 @@ fn fence_rest(line: &str) -> Option<&str> {
         return None;
     }
     Some(rest)
+}
+
+/// The block's name at the start of what `fence_rest` returns. The rest of that line is code.
+pub(crate) fn fence_tag(rest: &str) -> &str {
+    let end = rest
+        .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+        .unwrap_or(rest.len());
+    &rest[..end]
 }
 
 /// Whether a double-quoted string is still open at the end of `line`.

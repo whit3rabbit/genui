@@ -1,6 +1,7 @@
 //! The system prompt for a library (OpenUI `spec/prompt.md`), byte for byte what lang-core's
 //! `generateSystemPrompt({ library, promptOptions })` writes, so a model sees the same text
-//! whichever runtime renders its reply. Cloud mode (a config block for OpenUI's hosted
+//! whichever runtime renders its reply. The options lang-core does not have (`fence` and
+//! `builtinActions`) change that text. Cloud mode (a config block for OpenUI's hosted
 //! service) is not ported.
 //!
 //! The prompt text is OpenUI's (MIT, Thesys Inc.; see `tests/fixtures/NOTICE.md`), copied
@@ -13,6 +14,7 @@ use serde_json::{Map, Value as Json};
 
 use crate::jsx::Format;
 use crate::library::LibraryError;
+use crate::prepare::{fence_rest, fence_tag, starts_statement, JS_TAG};
 
 /// A component, function or action as the prompt lists it.
 #[derive(Debug, Clone, Deserialize)]
@@ -48,8 +50,11 @@ pub enum ToolSpec {
 }
 
 /// A library spec merged with prompt options (options win), as lang-core spreads them.
+/// Build it with [`PromptSpec::from_json`], which checks the names; non-exhaustive, so a new
+/// option is not a breaking change.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PromptSpec {
     #[serde(default)]
     pub root: Option<String>,
@@ -127,15 +132,15 @@ impl PromptSpec {
                 names.join(", ")
             )));
         }
-        // It is printed after the backticks, so it must not end the line or the fence.
-        if let Some(bad) = spec.fence.as_ref().filter(|f| {
-            f.is_empty()
-                || !f
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+'))
-        }) {
+        // `prepare` must read the name back whole: it takes what follows as program text, and
+        // skips a block named `JS_TAG`.
+        if let Some(bad) = spec
+            .fence
+            .as_ref()
+            .filter(|f| f.is_empty() || !f.is_ascii() || fence_tag(f) != f.as_str() || *f == JS_TAG)
+        {
             return Err(LibraryError(format!(
-                "fence: {bad:?} is not a code fence name (letters, digits, - _ . +)"
+                "fence: {bad:?} is not a usable code fence name (ASCII letters, digits, - and _; not {JS_TAG})"
             )));
         }
         Ok(spec)
@@ -152,6 +157,11 @@ pub fn system_prompt(library: &Json, options: &Json) -> Result<String, LibraryEr
 }
 
 const PREAMBLE: &str = "You are an AI assistant that responds using openui-lang, a declarative UI language. Your ENTIRE response must be valid openui-lang code — no markdown, no explanations, just openui-lang.";
+
+/// The default preamble with `fence` set: lang-core's own forbids the fence.
+fn fenced_preamble(tag: &str) -> String {
+    format!("You are an AI assistant that can show a user interface written in openui-lang, a declarative UI language. Put the openui-lang code in one ```{tag} fenced block. Text outside the block is shown as chat.")
+}
 
 const ACTION_HEADER: &str = "## Action — Button Behavior";
 
@@ -278,6 +288,9 @@ To remove a component, re-declare its parent without that component in the paren
 - If the existing code already satisfies the request, output only the root statement
 - NEVER output the entire program as a patch. Only output what actually changes
 - If you are about to output more than 10 statements, reconsider — most edits need fewer"#;
+
+/// The words of `EDIT_MODE` that say what to output, where `fence` adds the block.
+const EDIT_OUTPUT: &str = "Output ONLY statements that changed or are new";
 
 const INLINE_MODE: &str = r#"## Inline Mode
 
@@ -550,7 +563,7 @@ During streaming, the output is re-parsed on every chunk. Undefined references a
 fn important_rules(root: &str, f: Flags, fence: Option<&str>) -> String {
     let first = match fence {
         Some(tag) => format!(
-            "1. The program is inside one ```{tag} block, and root = {root}(...) is the first line in it."
+            "1. If the reply has a program, it is inside one ```{tag} block, and root = {root}(...) is the first line in it."
         ),
         None => format!("1. root = {root}(...) is the FIRST line (for optimal streaming)."),
     };
@@ -807,6 +820,23 @@ fn component_signatures(spec: &PromptSpec, f: Flags) -> String {
     lines.join("\n")
 }
 
+/// `ex` with its program in a block. Chat or a label before the program stays outside. An
+/// example that shows its own fence, or holds no program, is kept as it is: a fenced answer
+/// in prose would teach the model to draw one.
+fn fenced_example(ex: &str, tag: &str) -> String {
+    let mut at = 0;
+    for line in ex.split_inclusive('\n') {
+        if fence_rest(line).is_some() {
+            break;
+        }
+        if starts_statement(line) {
+            return format!("{}```{tag}\n{}\n```", &ex[..at], ex[at..].trim());
+        }
+        at += line.len();
+    }
+    ex.to_string()
+}
+
 /// lang-core's `generatePrompt`.
 pub fn generate(spec: &PromptSpec) -> String {
     let root = spec.root.as_deref().unwrap_or("Root");
@@ -840,7 +870,11 @@ pub fn generate(spec: &PromptSpec) -> String {
         parts.push(s);
     };
     let fence = spec.fence.as_deref();
-    parts.push(spec.preamble.clone().unwrap_or_else(|| PREAMBLE.into()));
+    parts.push(match (&spec.preamble, fence) {
+        (Some(p), _) => p.clone(),
+        (None, Some(tag)) => fenced_preamble(tag),
+        (None, None) => PREAMBLE.into(),
+    });
     add(&mut parts, syntax_rules(root, f));
     add(&mut parts, component_signatures(spec, f));
 
@@ -906,15 +940,23 @@ pub fn generate(spec: &PromptSpec) -> String {
         parts.push(String::new());
         for ex in examples {
             parts.push(match fence {
-                // An example that shows its own fence, with chat around it, is kept as it is.
-                Some(tag) if !ex.contains("```") => format!("```{tag}\n{}\n```", ex.trim()),
-                _ => ex.clone(),
+                Some(tag) => fenced_example(ex, tag),
+                None => ex.clone(),
             });
             parts.push(String::new());
         }
     }
     if spec.edit_mode == Some(true) {
-        add(&mut parts, EDIT_MODE.into());
+        add(
+            &mut parts,
+            match fence {
+                Some(tag) => EDIT_MODE.replace(
+                    EDIT_OUTPUT,
+                    &format!("{EDIT_OUTPUT}, inside one ```{tag} block"),
+                ),
+                None => EDIT_MODE.into(),
+            },
+        );
     }
     if spec.inline_mode == Some(true) {
         add(

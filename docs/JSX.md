@@ -31,7 +31,7 @@ Every call that takes the library follows it: the prompt, rendering, streaming, 
 
 In the prompt, signatures become tags: `Title(text: string, size?: "sm" | "md")` is listed as `<Title size?="sm|md">text</Title>`. OpenUI Lang code inside a description or group note (`$state`, `@ToAssistant(...)`, `Icon("clock")`) is left out, with the sentence it is in if need be. With the Intelligent UI spec the prompt is 12 KB, against 26 KB for OpenUI Lang, which lists 59 functions too.
 
-Not available with this format: `Query` and `Mutation` (the prompt options `tools`, `toolCalls` and `editMode` are errors), the library's own functions, and `genui_merge`. A repair request asks for the whole page again, so the answer replaces the old text.
+Not available with this format: `Query` and `Mutation` (the prompt options `tools`, `toolCalls`, `editMode` and `fence` are errors; `inlineMode`, `toolExamples` and `builtinFunctions` have no effect), the library's own functions, and `genui_merge`. A repair request asks for the whole page again, so the answer replaces the old text.
 
 ## What is read
 

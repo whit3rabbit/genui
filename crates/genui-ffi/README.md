@@ -15,7 +15,7 @@ GenuiStream *s;
 genui_stream_new(lib, &s);
 genui_stream_push(s, bytes, len);     /* a UTF-8 sequence may span pushes */
 char *frame;
-genui_stream_render(s, &frame);       /* {"root", "errors", "unresolved", "orphans", "incomplete", "state"} */
+genui_stream_render(s, &frame);       /* {"root", "errors", "unresolved", "orphans", "incomplete", "diagnostics", "state"} */
 genui_string_free(frame);
 genui_stream_free(s);
 genui_library_free(lib);

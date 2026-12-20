@@ -183,7 +183,7 @@
       "required": ["source", "code", "message"],
       "additionalProperties": false,
       "properties": {
-        "source": { "enum": ["parser", "runtime"] },
+        "source": { "enum": ["parser", "runtime", "query", "mutation"] },
         "code": {
           "description": "docs/API.md lists the codes this version emits. Treat an unknown code as an error.",
           "type": "string",

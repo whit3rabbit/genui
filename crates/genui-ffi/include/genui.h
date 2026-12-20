@@ -17,7 +17,8 @@
  * 3. JSON. Library specs, options, values and results are JSON strings, keys camelCase.
  *    A render result is:
  *      {"root": <summary tree or null>, "errors": [...], "unresolved": [...],
- *       "orphans": [...], "incomplete": bool, "state": {"$name": value, ...}}
+ *       "orphans": [...], "incomplete": bool, "diagnostics": [...],
+ *       "state": {"$name": value, ...}}
  *    Actions inside the tree are data. This library never fetches, never calls a tool
  *    and never opens a URL: the runtime calls below say which tool calls are due and
  *    which events a click produced, and the host carries them out.
@@ -44,7 +45,7 @@
 #define GENUI_OK 0
 /* A null pointer, text that is not UTF-8, or a value outside its allowed set. */
 #define GENUI_ERR_INVALID_ARGUMENT 1
-/* A JSON argument did not parse. */
+/* A JSON argument did not parse, or genui_prompt refused the spec or the options. */
 #define GENUI_ERR_JSON 2
 /* The library spec was rejected. */
 #define GENUI_ERR_LIBRARY 3
@@ -78,8 +79,8 @@ void genui_library_free(GenuiLibrary *lib);
 
 /* The system prompt for the library. options_json may be NULL; keys: tools, toolCalls,
  * bindings, builtinFunctions, builtinActions, editMode, inlineMode, preamble, examples,
- * toolExamples, additionalRules, fence. Without fence, the output matches OpenUI
- * lang-core's generateSystemPrompt. */
+ * toolExamples, additionalRules, fence. Without builtinActions and fence, the output
+ * matches OpenUI lang-core's generateSystemPrompt. */
 int genui_prompt(const GenuiLibrary *lib, const char *options_json, char **out);
 
 /* Parses and renders a whole reply at once. is_final is false while it is still

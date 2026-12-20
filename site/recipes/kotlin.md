@@ -9,7 +9,7 @@ For a Kotlin/JVM app, build the JAR with Gradle 9 and the native library with Ru
 In a single-module app, add this line inside `dependencies` in `build.gradle.kts`.
 
 ```kotlin
-implementation(files("../genui/bindings/kotlin/build/libs/genui-0.3.0.jar"))
+implementation(files("../genui/bindings/kotlin/build/libs/genui-0.4.0.jar"))
 ```
 
 Launch the JVM with `-Djava.library.path=../genui/bindings/kotlin/native/host` from the app directory. Android needs a separate native build for each ABI, described [below](#2-getting-it-into-an-app).

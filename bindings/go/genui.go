@@ -231,8 +231,8 @@ func (l *Library) Close() {
 	runtime.SetFinalizer(l, nil)
 }
 
-// Prompt is the system prompt, byte-identical to OpenUI lang-core's without fence. optionsJSON may be ""
-// (none); keys: tools, toolCalls, bindings, builtinFunctions, builtinActions, editMode,
+// Prompt is the system prompt, byte-identical to OpenUI lang-core's without fence or
+// builtinActions. optionsJSON may be "" (none); keys: tools, toolCalls, bindings, builtinFunctions, builtinActions, editMode,
 // inlineMode, preamble, examples, toolExamples, additionalRules, fence. The text is passed through
 // as is: the prompt prints schemas in key order, so do not re-encode it through a map.
 func (l *Library) Prompt(optionsJSON string) (string, error) {

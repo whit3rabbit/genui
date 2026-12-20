@@ -25,7 +25,7 @@ JVM:
 ```bash
 cd bindings/kotlin
 ./build-native.sh host        # native/host/libgenui_jni.{dylib,so}
-gradle jar                    # build/libs/genui-0.3.0.jar
+gradle jar                    # build/libs/genui-0.4.0.jar
 ```
 
 Put the jar on the classpath and the native library on `java.library.path` (`-Djava.library.path=<dir>`). `Native` calls `System.loadLibrary("genui_jni")` on first use.
@@ -48,7 +48,7 @@ It mirrors the Swift binding ([SWIFT.md](SWIFT.md) section 3), with Kotlin names
 | `Genui.EXPECTED_ABI_VERSION`, `Genui.abiVersion` | `Genui.expectedABIVersion`, `Genui.abiVersion` |
 | `Genui.merge(current, patch)` | `Genui.merge(current:patch:)` |
 | `Genui.validate(valueJson, rulesJson): ValidationResult` (`Valid`, `Invalid(rule)`, `Unchecked(rule)`) | `Genui.validate(valueJSON:rulesJSON:)` |
-| `GenuiLibrary(specJson)`, `prompt(optionsJson?)`, `render(text, isFinal = true)`, `renderJson(...)`, `makeStream()` | same |
+| `GenuiLibrary(specJson)`, `prompt(optionsJson?)`, `render(text, isFinal = true)`, `renderJson(...)`, `repairPrompt(text)`, `makeStream()` | same |
 | `GenuiStream.push(String)`, `push(ByteArray)`, `render()`, `finish()`, `setState(name, valueJson)`, `setEnv(envJson)` ([clock, zone, seed](API.md#built-in-library-functions)) | same; `setEnv(json:)` |
 | `toolCalls()`, `toolResult(id: Long, resultJson)`, `toolError(id, message)`, `dispatch(pointer?, form?, label?)`, `invalidate(statement)`, `setField(form?, name, valueJson, componentType?)` | same, `id: UInt64` |
 | `close()` (`AutoCloseable`, use `use { }`) | `deinit` |

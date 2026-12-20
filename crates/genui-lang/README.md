@@ -16,7 +16,7 @@ let prompt = genui_lang::system_prompt(&library_value, &serde_json::json!({ "bin
 let merged = genui_lang::merge(&current, &patch);
 ```
 
-- **Nothing runs.** Actions (`@ToAssistant`, `@OpenUrl`, `@Set`, custom ones) come back as steps for the host to run or refuse. `Query` and `Mutation` never fetch: their references read their defaults.
+- **Nothing runs.** Actions (`@ToAssistant`, `@OpenUrl`, `@Set`, custom ones) come back as steps for the host to run or refuse. `Query` and `Mutation` never fetch: their references read their defaults until the host supplies a tool result.
 - **No I/O, no threads, `#![forbid(unsafe_code)]`.**
 - **Bounded.** 512 KiB of source, 4096 statements, nesting depth, 200,000 evaluation steps, 10,000 array items, 128 levels of evaluation. A limit gives an error entry, never a hang.
 - **`pattern` rules** run on the `regex` crate (linear time) after an ECMAScript translation. A pattern that could mean something else in JavaScript is `Validation::Unchecked`, never valid.

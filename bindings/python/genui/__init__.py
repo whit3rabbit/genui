@@ -324,8 +324,8 @@ class Library(_Handle):
         super().__init__(core, handle, core.lib.genui_library_free)
 
     def prompt(self, options: Union[str, Mapping[str, Any], None] = None) -> str:
-        """The system prompt for this library, byte-identical to OpenUI lang-core's.
-        `options` is JSON text or a dict (keys as in docs/API.md section 5)."""
+        """The system prompt for this library, byte-identical to OpenUI lang-core's
+        without `fence` or `builtinActions`. `options` is JSON text or a dict (keys as in docs/API.md section 5)."""
         core = self._core
         opts = None if options is None else _spec_arg(options, "options")
         return self._with(lambda h: core.call_string(lambda out: core.lib.genui_prompt(h, opts, out)))

@@ -69,8 +69,8 @@ public class GenuiLibrary(specJson: String) : AutoCloseable {
     }
 
     /**
-     * The system prompt, byte-identical to OpenUI lang-core's without fence. [optionsJson] keys: tools,
-     * toolCalls, bindings, builtinFunctions, builtinActions, editMode, inlineMode, preamble,
+     * The system prompt, byte-identical to OpenUI lang-core's without fence or builtinActions.
+     * [optionsJson] keys: tools, toolCalls, bindings, builtinFunctions, builtinActions, editMode, inlineMode, preamble,
      * examples, toolExamples, additionalRules, fence. Pass the JSON text you have: re-encoding it
      * through a map can reorder keys, and the prompt prints schemas in key order.
      */
