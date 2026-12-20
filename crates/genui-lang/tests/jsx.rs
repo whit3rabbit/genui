@@ -566,6 +566,8 @@ fn the_prompt_teaches_what_works() {
     // Tools have no form here, so asking for them is an error.
     let e = genui_lang::system_prompt(&spec, &json!({"tools": ["find"]})).unwrap_err();
     assert!(e.to_string().contains("tools"), "{e}");
+    let e = genui_lang::system_prompt(&spec, &json!({"fence": "ui"})).unwrap_err();
+    assert!(e.to_string().contains("fence"), "{e}");
     spec["format"] = json!("html");
     assert!(genui_lang::system_prompt(&spec, &Json::Null).is_err());
     assert!(Library::from_value(&spec).is_err());

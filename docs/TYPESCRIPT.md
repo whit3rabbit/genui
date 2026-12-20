@@ -29,7 +29,7 @@ cd bindings/typescript
 sh build-wasm.sh          # or: npm run build:wasm
 ```
 
-`build-wasm.sh` runs `cargo rustc -p genui-ffi --lib --profile wasm --target wasm32-unknown-unknown --crate-type cdylib` from the workspace root and copies the result to `bindings/typescript/genui_ffi.wasm` (git-ignored, about 1.2 MiB). The `wasm` profile in the root `Cargo.toml` is size-optimised with LTO and `panic = "abort"`. Details of the build and the exports: [WebAssembly](https://whit3rabbit.github.io/genui/wasm.html).
+`build-wasm.sh` runs `cargo rustc -p genui-ffi --lib --profile wasm --target wasm32-unknown-unknown --crate-type cdylib` from the workspace root and copies the result to `bindings/typescript/genui_ffi.wasm` (git-ignored, about 1.6 MiB). The `wasm` profile in the root `Cargo.toml` is size-optimised with LTO and `panic = "abort"`. Details of the build and the exports: [WebAssembly](https://whit3rabbit.github.io/genui/wasm.html).
 
 ### The package today
 
@@ -210,7 +210,7 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 | `ErrorCode` | `{ invalidArgument: 1, json: 2, library: 3, limit: 4, panic: 5 }` (a `const` object, not an enum) |
 | `GenuiError` | `Error` subclass with `code: number` (one of `ErrorCode`) and the module's message |
 | `isComponent`, `isAction`, `isBinding` | Shape guards for walking `root` (section 7) |
-| Types | `Json`, `RenderResult`, `LangError`, `ComponentNode`, `ActionStep`, `ActionValue`, `Binding`, `ValidationResult`, `LibrarySpec`, `PromptOptions`, `ToolSpec`, `SignatureSpec`, `ComponentGroup`, `WasmSource` |
+| Types | `Json`, `RenderResult`, `LangError`, `Diagnostic`, `ToolCall`, `ToolCalls`, `Dispatch`, `HostEvent`, `ComponentNode`, `ActionStep`, `ActionValue`, `Binding`, `ValidationResult`, `LibrarySpec`, `PromptOptions`, `ToolSpec`, `SignatureSpec`, `ComponentGroup`, `WasmSource` |
 
 `Genui`, `Library` and `Stream` are exported classes. `new Genui(exports)` exists (the tests use it on a raw instance), but its parameter type is not exported; use `loadGenui`.
 
@@ -218,7 +218,7 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 
 | Method | Returns | Notes |
 | --- | --- | --- |
-| `library(spec: LibrarySpec \| string)` | `Library` | Object or JSON text. Throws `json` for bad JSON, `library` for a rejected spec. The core requires a `schema` key even though `LibrarySpec.schema` is optional in the type (`missing \`schema\``) |
+| `library(spec: LibrarySpec \| string)` | `Library` | Object or JSON text. Throws `json` for bad JSON, `library` for a rejected spec. The core requires a `schema` key (`missing \`schema\``) |
 | `merge(current: string, patch: string)` | `string` | Edit mode: the merged program text. Throws `limit` when either input passes 512 KiB |
 | `validate(value: Json, rules: { [rule: string]: Json })` | `ValidationResult` | `valid`, `invalid` with `rule`, or `unchecked` (never treat as valid) |
 | `abiVersion()` | `number` | The module's `genui_abi_version()` |
@@ -227,8 +227,9 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 
 | Method | Returns | Notes |
 | --- | --- | --- |
-| `prompt(options?: PromptOptions)` | `string` | The system prompt, byte-identical to OpenUI lang-core's |
+| `prompt(options?: PromptOptions)` | `string` | The system prompt, byte-identical to OpenUI lang-core's without `fence` or `builtinActions` |
 | `render(text: string, isFinal = true)` | `RenderResult` | One-shot render. `isFinal: false` means an open last statement is not an error |
+| `repairPrompt(text: string)` | `string \| null` | The message that asks the model to fix a finished reply, or `null` when there is nothing to fix |
 | `stream()` | `Stream` | One stream per reply. The stream keeps the library alive |
 | `free()` | `void` | Releases the handle. Safe twice |
 
@@ -241,6 +242,11 @@ Everything below is exported from `genui` (`src/index.ts`). `genui/types` export
 | `finish()` | `RenderResult` | Renders as final and marks the reply ended. Throws `invalidArgument` if the bytes end inside a UTF-8 character |
 | `setState(name: string, value: Json)` | `void` | User input. `name` includes the `$` and is `$` plus ASCII letters, digits or `_`; anything else throws `invalidArgument`. Program defaults never overwrite it |
 | `setEnv(env: Env)` | `void` | The clock, zone and seed for `@Today`, `@FormatDate`, `@Random` and the other [built-in functions](https://whit3rabbit.github.io/genui/api.html#built-in-library-functions). `localEnv()` builds it from this device |
+| `toolCalls()` | `ToolCalls` | After `finish`: the queries due now, each returned once, and every query's fetch state |
+| `toolResult(id: number, result: Json)`, `toolError(id: number, message: string)` | `Dispatch` | Answers a tool call. A mutation's answer resumes or stops the action that ran it |
+| `dispatch(pointer: string \| null, { form?, label? })` | `Dispatch` | A click on the action at `pointer` in the last render's `root` |
+| `invalidate(statement: string)` | `void` | Fetch that query again on the next `toolCalls` |
+| `setField(form: string \| null, name: string, value: Json, componentType?: string)` | `void` | A form field the user changed; it arrives in each event's `formState` |
 | `free()` | `void` | Releases the handle. Safe twice |
 
 Stream lifecycle, from `crates/genui-lang/src/lib.rs` (`Stream`):
@@ -583,10 +589,10 @@ npm test            # sh build-wasm.sh, then node --test test/*.test.ts
 npm run typecheck   # tsc -p . (src/ only)
 ```
 
-`test/genui.test.ts` covers: the ABI version and an import-free module, the conformance program cases (46 at the time of writing), the prompt byte for byte against lang-core's fixture, a stream split inside a UTF-8 character, user state across renders, actions as data, merge and validate, error codes and messages, freeing order, and 2,000 rounds of every call with flat memory. Pass a glob to `node --test`: Node 22 finds no `.ts` files in a bare directory. More in [Testing](https://whit3rabbit.github.io/genui/testing.html).
+`test/genui.test.ts` covers: the ABI version and an import-free module, the conformance program cases (49 at the time of writing), the prompt byte for byte against lang-core's fixture, a stream split inside a UTF-8 character, user state across renders, actions as data, merge and validate, error codes and messages, freeing order, and 2,000 rounds of every call with flat memory. Pass a glob to `node --test`: Node 22 finds no `.ts` files in a bare directory. More in [Testing](https://whit3rabbit.github.io/genui/testing.html).
 
 In your app:
-- Load one instance per test file and reuse it; loading compiles about 1.2 MiB.
+- Load one instance per test file and reuse it; loading compiles about 1.6 MiB.
 - Drive `Library.render(text, true)` with fixed replies and assert on `root`, `errors[].code` and `state`. Never assert on `message` or `hint` text.
 - For streaming, push a reply in small byte slices (cut inside a multi-byte character) and assert that `finish()` equals `Library.render(text, true)`. Streaming equals parsing by design.
 - To catch leaks, run your create/free path many times on a fresh instance and compare `memory.buffer.byteLength` before and after, as the binding's own test does.

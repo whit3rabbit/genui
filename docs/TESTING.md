@@ -8,22 +8,25 @@ Times were measured on 2026-12-06 on an Apple M4 Max (14 cores), macOS, cargo an
 
 | Suite | Protects | Run it alone | Time here | Needs |
 | --- | --- | --- | --- | --- |
-| `genui-lang` unit tests (27, in `src/`) | Lexer, parser depth limit, fence and comment handling, JS number formatting, collation, the ECMAScript regex translation | `cargo test --locked -p genui-lang --lib` | under 0.1 s | Rust |
-| `tests/conformance.rs` (4) | OpenUI 1.0 level 1 fixtures, streaming equals parsing, every prefix renders | `cargo test --locked -p genui-lang --test conformance` | 0.3 s | Rust |
-| `tests/prompt.rs` (9) | System prompt byte-identical to lang-core | `cargo test --locked -p genui-lang --test prompt` | under 0.1 s | Rust |
-| `tests/limits.rs` (18) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
-| `tests/random.rs` (1), default 3000 cases | No panic, hang or unbounded output on garbage | `cargo test --locked -p genui-lang --test random` | 0.5 s (debug) | Rust |
+| `genui-lang` unit tests (51, in `src/`) | Lexer, parser depth limit, fence and comment handling, JS number formatting, collation, the ECMAScript regex translation | `cargo test --locked -p genui-lang --lib` | under 0.1 s | Rust |
+| `tests/conformance.rs` (6) | OpenUI 1.0 level 1 fixtures, streaming equals parsing, every prefix renders | `cargo test --locked -p genui-lang --test conformance` | 0.3 s | Rust |
+| `tests/prompt.rs` (15) | System prompt byte-identical to lang-core | `cargo test --locked -p genui-lang --test prompt` | under 0.1 s | Rust |
+| `tests/limits.rs` (21) | Every limit is an error, not a hang, crash or truncation | `cargo test --locked -p genui-lang --test limits` | 1.4 s (debug) | Rust |
+| `tests/jsx.rs` (14) | A JSX page and its OpenUI Lang twin give the same `root` | `cargo test --locked -p genui-lang --test jsx` | 0.2 s | Rust |
+| `tests/diagnostics.rs` (12) | What the parser dropped is reported, and clean fixtures report nothing | `cargo test --locked -p genui-lang --test diagnostics` | under 0.1 s | Rust |
+| `tests/state_defaults.rs` (4) | `$state` defaults | `cargo test --locked -p genui-lang --test state_defaults` | under 0.1 s | Rust |
+| `tests/random.rs` (3), default 3000 cases | No panic, hang or unbounded output on garbage | `cargo test --locked -p genui-lang --test random` | 0.5 s (debug) | Rust |
 | `tests/random.rs`, CI pass | Same, 100,000 cases | `GENUI_RANDOM_CASES=100000 cargo test --locked --release -p genui-lang --test random` | 3.0 s run; 8.2 s cold including the release build | Rust |
 | `genui-ffi` unit test (1, `src/lib.rs`) | A UTF-8 character split across two pushes | `cargo test --locked -p genui-ffi --lib` | under 0.1 s | Rust |
 | `tests/abi.rs` (3) | `genui.h` declares exactly what `lib.rs` exports; version and error codes agree | `cargo test --locked -p genui-ffi --test abi` | under 0.1 s | Rust |
-| `tests/surface.rs` (7) | Every C entry point, called from Rust through the same symbols | `cargo test --locked -p genui-ffi --test surface` | under 0.1 s | Rust |
+| `tests/surface.rs` (12) | Every C entry point, called from Rust through the same symbols | `cargo test --locked -p genui-ffi --test surface` | under 0.1 s | Rust |
 | `tests/c_smoke.rs` (1) | The header compiles as C11 with `-Werror`, links against the static library, and drives a reply | `cargo test --locked -p genui-ffi --test c_smoke` | 0.3 s warm | A C compiler (`cc` or `$CC`) |
 | Doc test (1, `genui-lang/src/lib.rs`) | The crate-level example compiles and runs | `cargo test --locked -p genui-lang --doc` | 0.2 s | Rust |
-| Whole workspace | All of the above except the long random pass | `cargo test --locked` | 3.1 s warm, 8.4 s cold; 59 tests | C compiler |
-| TypeScript (31) | The wasm module imports nothing, 46 conformance cases, prompt, streaming, errors, no leaks, 8-aligned buffers; the CopilotKit adapter (17) | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
-| TypeScript types | `tsc` over `src/` and `test/` | `cd bindings/typescript && npm run typecheck` (CI: `npx --yes --package typescript@5.8.3 tsc -p .`) | 1.0 s | `tsc` (5.8.3 here) |
-| Kotlin (12) | The same 46 conformance cases, prompt, streaming, the runtime, errors, the JSON reader, through JNI | `cd bindings/kotlin && gradle test`; on a device or emulator `./android-test.sh` | 1 to 2 s warm | JDK 17, Gradle 9; for Android the NDK, `adb` and the Android Rust targets ([Kotlin](https://whit3rabbit.github.io/genui/kotlin.html)) |
-| Swift (8) | The same 46 conformance cases, prompt, streaming, errors through the xcframework | `cd bindings/swift && ./build-xcframework.sh && swift test` | `swift test` 2 to 3 s; the xcframework script 1.7 s warm, its two release builds 9.4 s cold | macOS, Xcode 16 or later, `aarch64-apple-darwin` and `x86_64-apple-darwin` targets |
+| Whole workspace | All of the above except the long random pass | `cargo test --locked` | 3.1 s warm, 8.4 s cold; 144 tests | C compiler |
+| TypeScript (34) | The wasm module imports nothing, 49 conformance cases, prompt, streaming, errors, no leaks, 8-aligned buffers; the CopilotKit adapter (17) | `cd bindings/typescript && npm test` | 0.7 s warm; the wasm build alone is 11 s cold | `wasm32-unknown-unknown` target, Node 22.18 or later |
+| TypeScript types | `tsc` over `src/` | `cd bindings/typescript && npm run typecheck` (CI: `npx --yes --package typescript@5.8.3 tsc -p .`) | 1.0 s | `tsc` (5.8.3 here) |
+| Kotlin (14) | The same 49 conformance cases, prompt, streaming, the runtime, errors, the JSON reader, through JNI | `cd bindings/kotlin && gradle test`; on a device or emulator `./android-test.sh` | 1 to 2 s warm | JDK 17, Gradle 9; for Android the NDK, `adb` and the Android Rust targets ([Kotlin](https://whit3rabbit.github.io/genui/kotlin.html)) |
+| Swift (13) | The same 49 conformance cases, prompt, streaming, errors through the xcframework | `cd bindings/swift && ./build-xcframework.sh && swift test` | `swift test` 2 to 3 s; the xcframework script 1.7 s warm, its two release builds 9.4 s cold | macOS, Xcode 16 or later, `aarch64-apple-darwin` and `x86_64-apple-darwin` targets |
 
 All of these passed on the date above. The `--locked` flag matches CI: a stale `Cargo.lock` fails instead of being rewritten.
 
@@ -65,7 +68,7 @@ The test prints `FAIL <id>` with one line per differing key and its expected and
 cargo test --locked -p genui-lang --test conformance -- --nocapture
 ```
 
-### The other three tests in the file
+### The other tests in the file
 
 - `harness_detects_a_wrong_expectation`: changes `root`, `errors`, `unresolved`, `orphans` and `incomplete` one at a time in `errors/012-validate-array-elements` and checks `compare` notices. This is what keeps the harness able to fail.
 - `every_prefix_renders`: every character prefix of every `input.oui`, `patch.oui` and joined `chunks.json`, parsed as unfinished and rendered. It must not panic and must render more than 1000 prefixes.
@@ -159,7 +162,7 @@ One test per bound in AGENTS.md invariant 2, using a two-component library:
 | `sorting_many_short_rows_fits_the_budget` | 10,000 short rows sort with no error |
 | `sort_with_a_mixed_order_keeps_every_item` | A non-total order neither panics nor loses items (passed before the fix too; a guard) |
 
-The last two run inside `small_stack`, a thread with a 2 MiB stack (`2 << 20`). That is Rust's default for spawned threads and smaller than a typical host main thread, so a recursion that grows with input fails here before it fails in an app. A test for anything recursive belongs inside `small_stack`.
+`long_operator_chains_are_refused`, `jsx_input_is_bounded`, `long_reference_chain_stops_with_runtime_error` and `set_value_that_contains_its_own_action_terminates` run on a thread with a 2 MiB stack (`small_stack` or `on_small_stack`, `2 << 20`). That is Rust's default for spawned threads and smaller than a typical host main thread, so a recursion that grows with input fails here before it fails in an app. A test for anything recursive belongs on such a thread.
 
 ## 5. FFI tests (`crates/genui-ffi/tests/`)
 
@@ -173,7 +176,7 @@ Reads `include/genui.h` and `src/lib.rs` as text (`include_str!`).
 
 ### `surface.rs`
 
-Calls every entry point from Rust: bad and valid library specs with `genui_last_error`, prompt and render, a stream with a split UTF-8 character and user state, the size limit on `genui_stream_push` (and that a push after `finish` counts only the new reply), merge and validate (including `unchecked`), and null handles and null output pointers. Each of the 20 exports is called here or in `abi.rs`.
+Calls every entry point from Rust: bad and valid library specs with `genui_last_error`, prompt and render, a stream with a split UTF-8 character and user state, the size limit on `genui_stream_push` (and that a push after `finish` counts only the new reply), merge and validate (including `unchecked`), and null handles and null output pointers. Each of the 22 exports is called here or in `abi.rs`.
 
 ### `c_smoke.rs` and `tests/c/smoke.c`
 
@@ -192,7 +195,7 @@ Without a C compiler the test fails; it never skips.
 `npm test` runs `build-wasm.sh` (`cargo rustc --profile wasm --target wasm32-unknown-unknown --crate-type cdylib`, then a copy into the folder), then `node --test test/*.test.ts`. Node 22.18 or later runs `.ts` directly. Pass the glob: Node 22 `node --test test/` finds no `.ts` files.
 
 - The module's import list is `[]` (AGENTS.md invariant 5) and the ABI version is 2.
-- The 46 conformance cases (section 2).
+- The 49 conformance cases (section 2).
 - Streaming split inside a UTF-8 character equals a batch render; user state survives; actions are data; the prompt is byte-identical to `expected-prompt.txt`.
 - Errors carry code and message and leave the instance usable; a double `free` is safe; freeing the library before its stream is safe.
 - **Leak test** ("memory stays flat across many calls"): a separate instance runs 50 warm-up rounds of every call (error paths included), records `memory.buffer.byteLength`, runs 2,000 more and requires the same length. A missed `genui_dealloc` or `genui_string_free` grows memory. Memory grows in 64 KiB pages and the allocator reuses free space, so a leak of a few bytes per round might not cross a page in 2,000 rounds; a leaked string or handle per call does.
@@ -211,15 +214,15 @@ The React recipe in [CopilotKit](https://whit3rabbit.github.io/genui/copilotkit.
 
 ### Swift (`bindings/swift/Tests/GenuiTests/GenuiTests.swift`)
 
-Swift Testing, 11 tests. `build-xcframework.sh` builds release static libraries for both macOS architectures, joins them with `lipo`, and adds iOS slices only when `aarch64-apple-ios` and `aarch64-apple-ios-sim` are installed (here they are not: "macOS slice only"). Re-run it after any Rust change: `swift test` links the xcframework as it is.
+Swift Testing, 13 tests. `build-xcframework.sh` builds release static libraries for both macOS architectures, joins them with `lipo`, and adds iOS slices only when `aarch64-apple-ios` and `aarch64-apple-ios-sim` are installed (here they are not: "macOS slice only"). Re-run it after any Rust change: `swift test` links the xcframework as it is.
 
-Covered: ABI version, the 46 conformance cases, a split UTF-8 stream equals batch, user state and actions as data, prompt byte-identity, merge and validate (including `unchecked`), error codes, a stream outliving its library, the runtime entry points, and the 12 level 2 cases with a check that a changed expectation fails. The prompt test passes no options, unlike the Rust and TypeScript tests (`{ tools: spec.tools }`): the options merge over the spec, which already holds `tools`, and re-encoding them through `JSONSerialization` would reorder keys. There is no leak test on the Swift side.
+Covered: ABI version, the 49 conformance cases, a split UTF-8 stream equals batch, user state and actions as data, prompt byte-identity, merge and validate (including `unchecked`), error codes, a stream outliving its library, the runtime entry points, and the 12 level 2 cases with a check that a changed expectation fails. The prompt test passes no options, unlike the Rust and TypeScript tests (`{ tools: spec.tools }`): the options merge over the spec, which already holds `tools`, and re-encoding them through `JSONSerialization` would reorder keys. There is no leak test on the Swift side.
 
 ### Python (`bindings/python/tests/test_genui.py`)
 
-`unittest`, 16 tests: `./build-lib.sh && python3 -m unittest discover -s tests -v` in `bindings/python`. `build-lib.sh` builds `genui-ffi` with `cargo rustc --release --crate-type cdylib` and copies the shared library next to the package; re-run it after any Rust change.
+`unittest`, 18 tests, and 2 in `test_eval_local.py`: `./build-lib.sh && python3 -m unittest discover -s tests -v` in `bindings/python`. `build-lib.sh` builds `genui-ffi` with `cargo rustc --release --crate-type cdylib` and copies the shared library next to the package; re-run it after any Rust change.
 
-Covered: ABI version, the 46 conformance cases, prompt byte-identity (spec as text and as a dict), a split UTF-8 stream equals batch, user state, actions as data, merge and validate (including `unchecked`), the runtime test of the TypeScript and Swift suites, error codes, NUL and lone-surrogate refusal on every C-string argument, closed handles, and closing a library while four threads render.
+Covered: ABI version, the 49 conformance cases, prompt byte-identity (spec as text and as a dict), a split UTF-8 stream equals batch, user state, actions as data, merge and validate (including `unchecked`), the runtime test of the TypeScript and Swift suites, error codes, NUL and lone-surrogate refusal on every C-string argument, closed handles, and closing a library while four threads render.
 
 - **Ownership test**: wraps `genui_string_free` and the two handle frees with counters, then checks one string free per returned string (none for a call refused in Python or failed in the library) and one handle free per handle, whether closed twice or collected.
 - **Leak test**: 100 warm-up rounds of every call, error paths included, then 2,000 more; peak RSS (`ru_maxrss`) must grow less than 4 MiB. With `genui_string_free` made a no-op it grows about 18 MB and fails, so it catches a leaked string per call, not a few bytes.
@@ -303,7 +306,7 @@ Repeat with `-j msrv` and `-j typescript`. The `swift` job needs macOS.
 Run the tag workflow in an isolated `act` environment without release credentials. These commands simulate a tag push. The publish job should stop at the branch or authentication check.
 
 ```bash
-printf '{"ref":"refs/tags/v0.3.0"}\n' > "${TMPDIR:-/tmp}/genui-tag.json"
+printf '{"ref":"refs/tags/v0.4.0"}\n' > "${TMPDIR:-/tmp}/genui-tag.json"
 act push -e "${TMPDIR:-/tmp}/genui-tag.json" -W .github/workflows/publish.yml \
   -P ubuntu-22.04=catthehacker/ubuntu:act-22.04 \
   --container-architecture linux/arm64 --container-daemon-socket - --no-cache-server \
@@ -345,8 +348,10 @@ crates.io sets up trusted publishing only for a crate that exists, so the first 
 4. Delete the secret and revoke the token. Later releases use trusted publishing.
 
 After that, a release is:
-1. Bump `version` in both places in `Cargo.toml`.
-2. Commit.
-3. Push `main`, then `git tag v<version>` and push the tag.
+1. Bump `version` in both places in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, then bump `bindings/typescript/package.json`, `bindings/kotlin/build.gradle.kts` and the versions quoted in `docs/RUST.md`, `docs/KOTLIN.md`, `docs/TESTING.md` and `site/recipes/kotlin.md`.
+2. Add the version to [CHANGELOG.md](https://github.com/whit3rabbit/genui/blob/main/CHANGELOG.md).
+3. Commit.
+4. Push `main`, then `git tag v<version>` and push the tag.
+5. After the crates are published, create the GitHub release from the changelog entry.
 
 The Swift and TypeScript packages are not published by this workflow.

@@ -175,7 +175,7 @@ OpenUI's grammar is lenient. A line that does not parse, text after a complete e
 
 Fields: `code`, `severity`, `statementId?`, `text` (at most 120 characters), `message`, `hint?`. `severity` is `error` when the page may show a wrong or missing value, and `warning` when it is as written (a trailing comma). Entries of a statement that is still streaming are held back, as parser errors are.
 
-A host that draws numbers a user will rely on should refuse a page with an `error` entry, or ask the model to repair it: `genui_repair_prompt` writes the request, and `genui_merge` applies the answer. Ask once or twice, not in a loop.
+A host that draws numbers a user will rely on should refuse a page with an `error` entry, or ask the model to repair it: `genui_repair_prompt` writes the request, and `genui_merge` applies the answer. Pass it the whole answer: the request does not ask for a code fence, so do not look for one. Ask once or twice, not in a loop.
 
 Entry rule (`Document::render`): the statement named `root`, else the first value statement whose expression is a call to the library's `root` component.
 
@@ -212,7 +212,7 @@ A `@Set` whose value contains that same `@Set` (a button whose value reads `root
 
 | Field | Present | Meaning |
 | --- | --- | --- |
-| `source` | Always | `parser` or `runtime` |
+| `source` | Always | `parser` or `runtime`; `query` or `mutation` for a failed tool call (section 6.1) |
 | `code` | Always | Below. Match on this |
 | `statementId` | Usually | The statement being checked or evaluated. Absent on `parse-failed`, `limit-exceeded` and `no-root` |
 | `component` | Parser argument errors | The component, function or action called |
@@ -221,7 +221,7 @@ A `@Set` whose value contains that same `@Set` (a button whose value reads `root
 | `hint` | Some | For the model: `Signature: Text(text*, variant). * marks required` or `Available: ...` |
 | `severity` | `no-root` fallback only | `"warning"`: the page renders through it |
 
-Every code the source emits (grep for `OpenUIError::parser` and `OpenUIError::runtime`); all eleven were produced in the schema check:
+Every code a render emits. Failed tool calls add `tool-not-found`, `mcp-error` and `tool-error` (section 6.1):
 
 | Code | Source | When |
 | --- | --- | --- |
@@ -237,6 +237,7 @@ Every code the source emits (grep for `OpenUIError::parser` and `OpenUIError::ru
 | `missing-required` | parser | A required param with no `default` has no argument |
 | `null-required` | parser | A required param with no `default` gets a literal `null` |
 | `type-mismatch` | parser, runtime | `parser`: a literal argument (or array item, with its own `path`) does not fit the slot. Enums and function arguments only on a final render. `runtime`, final render only: a computed component argument (a reference, an expression, a `$state` read) does not fit its prop, so the prop fell back to its default or the component was dropped |
+| `query-cycle` | runtime | Final render only: queries that read their own result through each other. They are never requested |
 | `runtime-error` | runtime | The 200,000-step budget or the 128-level evaluation depth was passed (reported once, final or not, and evaluation stops); the `$state` defaults together passed the budget (`statementId` is the default where they stopped; later defaults are null), or one default was cut by the depth, array or string limit (`statementId` names it); an array passed 10,000 items or a string passed 1 MiB (reported once per kind, and evaluation goes on); on a final render also: a custom function failed or has no host, returned a value that does not fit `returns`, or got a non-literal argument of the wrong type |
 
 While streaming (`is_final` false) the last statement is still being written: its parser errors are left out until it completes, and `parse-failed`, `no-root` and most `runtime-error`s wait for the final render.
@@ -282,15 +283,16 @@ Result (`schema/validation-result.schema.json`):
 | `toolCalls` | boolean | `tools` is non-empty | Query, Mutation, `@Run`, the tool workflow |
 | `bindings` | boolean | `toolCalls` | `$variables`, `@Set`, `@Reset`, filters and forms (the filters section needs `toolCalls` too) |
 | `builtinFunctions` | boolean | `toolCalls \|\| bindings` | Lists the built-in functions. Off with custom functions: they are listed alone |
-| `builtinActions` | string[] | every step | The built-in action steps to document, a subset of `Run`, `ToAssistant`, `OpenUrl`, `Set`, `Reset` (`toolCalls` and `bindings` still apply). Without `ToAssistant` the implicit label send is not mentioned. Prompt only: rendering still returns every step. An unknown name fails the call |
+| `builtinActions` | string[] | every step | The built-in action steps to document, a subset of `Run`, `ToAssistant`, `OpenUrl`, `Set`, `Reset` (`toolCalls` and `bindings` still apply). Without `ToAssistant` the implicit label send is not mentioned. Prompt only: rendering still returns every step. An unknown name fails the call. To reword a step, leave it out here and declare it in `actions` |
 | `editMode` | boolean | false | The edit-mode section (patches by statement name, see `genui_merge`) |
 | `inlineMode` | boolean | false | The inline-mode section |
 | `preamble` | string | OpenUI's preamble | Replaces the first paragraph |
 | `examples` | string[] | none | Under "## Examples" |
 | `toolExamples` | string[] | none | After `examples`, under the same heading |
 | `additionalRules` | string[] | none | `- rule` lines at the very end |
+| `fence` | string | none | The info string of the code fence a program goes in, such as `ui`. The default preamble, the first-line rules and the edit-mode section then ask for the block, the inline-mode section names it, and the program of an example that shows no fence is printed in one. ASCII letters, digits, `-` and `_`; anything else, or `openui-js`, fails the call |
 
-The output is byte for byte what OpenUI lang-core's `generateSystemPrompt` writes, except for a JSX library, whose prompt is genui's own and refuses `tools`, `toolCalls` and `editMode`. Not supported: cloud mode (lang-core's config block for OpenUI's hosted service) is not ported. The C ABI prompts from the spec text it was given, so key order is kept.
+The output is byte for byte what OpenUI lang-core's `generateSystemPrompt` writes, except with `fence` or `builtinActions`, which lang-core does not have, and for a JSX library, whose prompt is genui's own and refuses `tools`, `toolCalls`, `editMode` and `fence`. Not supported: cloud mode (lang-core's config block for OpenUI's hosted service) is not ported. The C ABI prompts from the spec text it was given, so key order is kept.
 
 ## 6. C ABI reference
 

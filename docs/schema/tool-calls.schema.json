@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/whit3rabbit/genui/docs/schema/tool-calls.schema.json",
-  "title": "genui tool calls (ABI version 1)",
+  "title": "genui tool calls (ABI version 2)",
   "description": "What genui_stream_tool_calls returns. See docs/API.md section 6.1.",
   "type": "object",
   "required": ["calls", "queries"],

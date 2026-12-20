@@ -305,7 +305,7 @@ export class Library extends Handle {
     this.core.x.genui_library_free(h);
   }
 
-  /** The system prompt for this library, byte-identical to OpenUI lang-core's. */
+  /** The system prompt for this library, byte-identical to OpenUI lang-core's without `fence` or `builtinActions`. */
   prompt(options?: PromptOptions): string {
     const core = this.core;
     return core.run((t) => {

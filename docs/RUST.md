@@ -26,7 +26,7 @@ Related docs: [API reference](https://whit3rabbit.github.io/genui/api.html) for 
 
 ```toml
 [dependencies]
-genui-lang = "0.3"
+genui-lang = "0.4"
 serde_json = { version = "1", features = ["preserve_order"] }
 indexmap = "2"   # only if you implement `Host` (its argument is an IndexMap)
 ```
@@ -169,7 +169,7 @@ let r = s.finish(&g.lib, &NoHost);   // finish again, not render: see below
 ```
 
 - **The name includes the `$`.** `set_state` does not check it. The C ABI accepts only `$` followed by ASCII letters, digits and `_` (`genui_stream_set_state`); apply the same check to anything that came from a webview.
-- **After the reply has ended, re-render with `finish`, not `render`.** `render` parses as non-final, so the errors of an unterminated last statement disappear: one reply here gave 1 error from `finish`, 0 from `render` after `set_state`, and 1 again from a second `finish`. Calling `finish` twice is fine. `Stream` has no getter that says whether it was finished, so keep that flag yourself.
+- **After the reply has ended, re-render with `finish`, not `render`.** `render` parses as non-final, so the errors of an unterminated last statement disappear: one reply here gave 1 error from `finish`, 0 from `render` after `set_state`, and 1 again from a second `finish`. Calling `finish` twice is fine. `Stream::is_finished` says whether it was finished.
 - **The one-shot `render` function cannot carry user state.** For a past message with saved input, build a `Stream`, `push` the full text, `set_state` each saved value, then `finish`.
 - **There is no "unset".** To reset a name to its default, compute the defaults and write them back (the Tauri `genui_reset_state` command below shows it).
 
@@ -212,7 +212,7 @@ let prompt = system_prompt(&g.spec, &json!({ "bindings": true }))?;
 let plain = system_prompt(&g.spec, &serde_json::Value::Null)?; // no options
 ```
 
-It takes the spec as `serde_json::Value`, not the `Library`. Options (`tools`, `toolCalls`, `bindings`, `editMode`, `inlineMode`, `preamble`, `examples`, `additionalRules`, ...) are listed in the [API reference](https://whit3rabbit.github.io/genui/api.html) and `prompt-options.schema.json`. The output is byte-identical to OpenUI lang-core's on the shared fixture (`tests/prompt.rs`). It follows the key order of the spec, which `preserve_order` keeps; do not round-trip the spec through a type that sorts keys.
+It takes the spec as `serde_json::Value`, not the `Library`. Options (`tools`, `toolCalls`, `bindings`, `editMode`, `inlineMode`, `preamble`, `examples`, `additionalRules`, `fence`, ...) are listed in the [API reference](https://whit3rabbit.github.io/genui/api.html) and `prompt-options.schema.json`. The output is byte-identical to OpenUI lang-core's on the shared fixture (`tests/prompt.rs`). It follows the key order of the spec, which `preserve_order` keeps; do not round-trip the spec through a type that sorts keys.
 
 ## 9. Edit mode: merge
 
@@ -338,7 +338,7 @@ use serde_json::Value as Json;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
-/// One message's reply. `Stream` has no "finished" getter, so the host keeps its own flag.
+/// One message's reply. `done` is what `Stream::is_finished` reports.
 struct Reply {
     stream: Stream,
     done: bool,
@@ -661,7 +661,7 @@ All checked against the code in this repo; the section that shows each is in par
 - A `push` after `finish` silently starts a new reply and clears all state (section 5).
 - `Stream::push` has no size limit; check `MAX_SOURCE_BYTES` yourself (section 5).
 - After `finish`, re-render with `finish`, or the last statement's errors disappear (section 6).
-- `Stream` has no "finished" getter and no way to unset a user value (section 6).
+- `Stream` has no way to unset a user value (section 6).
 - `Validation::Unchecked` is never valid (section 10).
 - `Host::call_function` runs on every render and never during state defaults (section 11).
 - Streaming cost grows with the square of the reply length: throttle renders (section 13).

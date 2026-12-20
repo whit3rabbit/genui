@@ -11,7 +11,7 @@ Related: [API reference](https://whit3rabbit.github.io/genui/api.html) for the J
 | `bindings/go/go.mod` | Module `github.com/whit3rabbit/genui/bindings/go`, `go 1.22`, no requirements |
 | `bindings/go/build.sh` | `cargo build --release -p genui-ffi --lib` into `<repo>/target` |
 | `bindings/go/genui.go` | cgo directives, `GenuiError`, `Library`, `Stream`, `Merge`, `Validate`, `ABIVersion` |
-| `bindings/go/types.go` | `RenderResult`, `LangError`, `ValidationResult`, `ToolCall`, `ToolCalls`, `QueryStatus`, `Dispatch`, `HostEvent` |
+| `bindings/go/types.go` | `RenderResult`, `LangError`, `Diagnostic`, `ValidationResult`, `ToolCall`, `ToolCalls`, `QueryStatus`, `Dispatch`, `HostEvent` |
 | `bindings/go/genui_test.go` | `go test` suite (section 6) |
 
 ## 2. Building
@@ -43,6 +43,7 @@ The module is not published, and fetching it with `go get` would not bring the a
 | `NewLibrary(specJSON) (*Library, error)`, `(*Library).Close()` | `genui_library_new`, `genui_library_free` |
 | `lib.Prompt(optionsJSON)`; `""` passes NULL | `genui_prompt` |
 | `lib.Render(text, isFinal)`, `lib.RenderJSON(text, isFinal)` | `genui_render` |
+| `lib.RepairPrompt(text)`; `""` when there is nothing to fix | `genui_repair_prompt` |
 | `lib.NewStream() (*Stream, error)`, `(*Stream).Close()` | `genui_stream_new`, `genui_stream_free` |
 | `s.Push(string)`, `s.PushBytes([]byte)` | `genui_stream_push` |
 | `s.Render()`, `s.RenderJSON()`, `s.Finish()`, `s.FinishJSON()` | `genui_stream_render`, `genui_stream_finish` |
@@ -75,7 +76,7 @@ Values decode the way `encoding/json` decodes into `any`: objects are `map[strin
 
 ## 6. Tests
 
-`genui_test.go` (11 tests) reads the fixtures from `crates/genui-lang/tests/fixtures` by relative path, so it runs only inside the checkout:
+`genui_test.go` (13 tests) reads the fixtures from `crates/genui-lang/tests/fixtures` by relative path, so it runs only inside the checkout:
 - the ABI version matches the header;
 - the Level 1 program cases without a patch or validation rules (49 run; the test requires 30);
 - the prompt equals lang-core's, byte for byte;
